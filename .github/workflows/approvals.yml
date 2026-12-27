@@ -1,0 +1,59 @@
+name: Check agent and workflow approvals
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/approvals.yml', '.github/dec27/approvals.tsx']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cli:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: 'Mixed pending approvals for #17060'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: f50d4153f86e32da9849c74711680fec4b39c4c1
+      BASE: 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: probes
+          sparse-checkout: .github/dec27
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          persist-credentials: false
+          ref: f50d4153f86e32da9849c74711680fec4b39c4c1
+          fetch-depth: 3
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Check the merge and install locked dependencies
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^2)" = "$BASE"
+          git diff --check "$BASE" HEAD
+          git diff --exit-code "$BASE" HEAD -- .github
+          git diff --stat "$BASE" HEAD
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+
+      - name: Test simultaneous requests with matching call IDs
+        working-directory: source
+        run: |
+          corepack pnpm --filter '@qwen-code/qwen-code^...' --workspace-concurrency=2 run build
+          cd packages/cli
+          d=src/ui/contexts
+          f="$d/ApprovalGuard.test.tsx"
+          test ! -e "$f"
+          sed '/^describe(/,$d' "$d/BackgroundTaskViewContext.test.tsx" > "$f"
+          cat ../../../probes/.github/dec27/approvals.tsx >> "$f"
+          corepack pnpm exec vitest run "$f" --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/results.json"
+          jq -e '.numPassedTests == 2 and .numFailedTests == 0 and .numTotalTests == 2' "$RUNNER_TEMP/results.json"
+          git diff --exit-code
