@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 env:
-  head: '7552c613d6db23389100479806f91341e67cd3ba'
-  tree: 'bb384e4f4f612ded4f4bc634f21dba585a8fdf18'
+  head: '8a2fe012c0454cc2c5715e9ec7d1b98645d5b936'
+  tree: '3b8cd081136047615e8a2af1d8938109b62eeee4'
   expected: '8617a7da98fab8a09a085cb92f67508417e4d7c2'
 jobs:
   validate:
@@ -25,7 +25,7 @@ jobs:
         with:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
-          ref: 7552c613d6db23389100479806f91341e67cd3ba
+          ref: 8a2fe012c0454cc2c5715e9ec7d1b98645d5b936
       - name: Verify the mobile tree against the proposed commit
         working-directory: .
         run: |
@@ -94,7 +94,7 @@ jobs:
         with:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
-          ref: 7552c613d6db23389100479806f91341e67cd3ba
+          ref: 8a2fe012c0454cc2c5715e9ec7d1b98645d5b936
       - name: Verify the mobile tree against the proposed commit
         working-directory: .
         run: |
@@ -169,13 +169,15 @@ jobs:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
           path: source
-          ref: 7552c613d6db23389100479806f91341e67cd3ba
-          fetch-depth: 3
+          ref: 8a2fe012c0454cc2c5715e9ec7d1b98645d5b936
+          fetch-depth: 4
       - name: Verify the tested snapshot
         run: |
           mkdir evidence
-          test "$(git -C source rev-parse HEAD)" = "7552c613d6db23389100479806f91341e67cd3ba"
-          test "$(git -C source write-tree)" = "bb384e4f4f612ded4f4bc634f21dba585a8fdf18"
+          test "$(git -C source rev-parse HEAD)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source rev-parse HEAD^)" = "7552c613d6db23389100479806f91341e67cd3ba"
+          test "$(git -C source diff --name-only HEAD^ HEAD)" = "packages/web-shell/client/utils/saveBlob.test.ts"
+          test "$(git -C source write-tree)" = "3b8cd081136047615e8a2af1d8938109b62eeee4"
           git -C source diff --check 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 HEAD
           git -C source diff --stat 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -217,14 +219,52 @@ jobs:
           corepack pnpm exec vitest run MediaArtifactPreview.download.dom.test.tsx --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before.json" || rc=$?
           test "$rc" = 1
           jq -e '.numFailedTests == 2 and .numPassedTests == 2 and ([.testResults[].assertionResults[] | select(.status == "failed") | (.title | contains("retries the original bytes")) and (.failureMessages | join(" ") | contains("expected false to be true"))] == [true,true])' "$GITHUB_WORKSPACE/evidence/before.json"
+      - name: Verify the two data URL tests catch removed or late guards
+        if: "!cancelled() && steps.install.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, subprocess, tempfile
+          path = pathlib.Path('client/utils/saveBlob.ts')
+          original = path.read_text()
+          comma = "      if (comma < 0) throw new Error('Invalid download data.');\n"
+          cap = original[original.index('      if (content.length > MAX_NATIVE_SIZE * 4)'):original.index('      const type = header.split')]
+          save = "      await saveBlob(blob, download || 'download', isCancelled);"
+          assert original.count(comma) == original.count(cap) == original.count(save) == 1
+          without_cap = original.replace(cap, '')
+          variants = [
+              ('omit comma guard', original.replace(comma, ''), 'a missing comma'),
+              ('omit size guard', without_cap, 'an oversized base64 payload'),
+              ('move size guard after decoding', without_cap.replace(save, cap + save), 'an oversized base64 payload'),
+          ]
+          try:
+              with tempfile.TemporaryDirectory() as out:
+                  results = pathlib.Path(out, 'report.json')
+                  for label, src, reason in variants:
+                      path.write_text(src)
+                      results.unlink(missing_ok=True)
+                      proc = subprocess.run(['corepack', 'pnpm', 'exec', 'vitest', 'run', 'client/utils/saveBlob.test.ts', '--maxWorkers=1', '--reporter=json', '--outputFile=' + str(results)])
+                      data = json.loads(results.read_text())
+                      cases = [t for f in data['testResults'] for t in f['assertionResults']]
+                      bad = [t for t in cases if t['status'] != 'passed']
+                      print(label, data['numPassedTests'], 'passed, expected failure:', [t['title'] for t in bad])
+                      assert len(cases) == 25 and data['numPassedTests'] == 24
+                      assert proc.returncode == 1 and len(bad) == data['numFailedTests'] == 1
+                      assert bad[0]['title'] == 'rejects data URLs with ' + reason + ' before decoding or saving'
+                      assert 'expected' in ' '.join(bad[0]['failureMessages']).lower()
+          finally:
+              path.write_text(original)
+          PY
+          git diff --exit-code
       - name: Test downloads, previews, sessions and export actions
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source/packages/web-shell
         run: |
           git diff --exit-code
-          mapfile -t cases < <(git diff HEAD^2 HEAD --name-only --relative -- '*.test.ts' '*.test.tsx')
+          mapfile -t cases < <(git diff HEAD~1^2 HEAD --name-only --relative -- '*.test.ts' '*.test.tsx')
           test "${#cases[@]}" -ge 8
           corepack pnpm exec vitest run "${cases[@]}" SessionOverviewPanel WorkflowExecutionView --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/tests.json"
+          jq -e '[.testResults[] | select(.name | endswith("/utils/saveBlob.test.ts")) | .assertionResults[] | select(.status=="passed")] | length == 25' "$GITHUB_WORKSPACE/evidence/tests.json"
           jq -e '.numFailedTests == 0 and ([.testResults[] | select(.name | contains("MediaArtifactPreview.download.dom.test.tsx")) | .assertionResults[] | select(.status=="passed")] | length == 4)' "$GITHUB_WORKSPACE/evidence/tests.json"
       - name: Web Shell managed-host build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -244,8 +284,8 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source
         run: |
-          git diff -z --name-only HEAD^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
-          git diff -z --name-only HEAD^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
+          git diff -z --name-only HEAD~1^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only HEAD~1^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
       - name: Web Shell typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source/packages/web-shell
@@ -255,4 +295,4 @@ jobs:
         working-directory: source
         run: |
           git diff --exit-code
-          test "$(git write-tree)" = "bb384e4f4f612ded4f4bc634f21dba585a8fdf18"
+          test "$(git write-tree)" = "3b8cd081136047615e8a2af1d8938109b62eeee4"
