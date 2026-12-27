@@ -1,0 +1,59 @@
+name: Verify Android workspace download confirmation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cancel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node:
+    name: 'Web Shell on Node 22'
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      NODE_OPTIONS: '--max-old-space-size=4608'
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: probes
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: jabrailkhalil/qwen-code
+          persist-credentials: false
+          path: source
+          ref: 8a2fe012c0454cc2c5715e9ec7d1b98645d5b936
+          fetch-depth: 6
+      - name: Verify the tested snapshot
+        run: |
+          mkdir evidence
+          test "$(git -C source rev-parse HEAD)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source rev-parse HEAD^)" = "7552c613d6db23389100479806f91341e67cd3ba"
+          test "$(git -C source diff --name-only HEAD^ HEAD)" = "packages/web-shell/client/utils/saveBlob.test.ts"
+          test "$(git -C source write-tree)" = "3b8cd081136047615e8a2af1d8938109b62eeee4"
+          git -C source diff --check 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 HEAD
+          git -C source diff --stat 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Install locked dependencies
+        working-directory: source
+        run: |
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Observe the current confirmation after cancellation and saving
+        working-directory: source/packages/web-shell
+        run: |
+          path=client/components/artifacts/WorkspaceFileDownloadBar.cancel.test.tsx
+          test ! -f "$path"
+          cp "$GITHUB_WORKSPACE/probes/probes/WorkspaceFileDownloadBar.cancel.test.tsx" "$path"
+          rc=0
+          corepack pnpm exec vitest run "$path" --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before.json" --maxWorkers=1 --minWorkers=1 || rc=$?
+          test "$rc" = 1
+          jq -e '.numFailedTests == 1 and .numPassedTests == 1 and ([.testResults[].assertionResults[] | select(.status=="failed") | (.title|endswith("replies cancelled")) and (.failureMessages | join(" ") | contains("downloaded"))] == [true])' "$GITHUB_WORKSPACE/evidence/before.json"
+          git diff --exit-code
