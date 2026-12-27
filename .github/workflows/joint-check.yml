@@ -1,0 +1,81 @@
+name: Check five Qwen changes together
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/joint-check.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: 'Web Shell and CLI on 86ebe1c4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      QWEN_SKIP_PREPARE: '1'
+      MAIN: 86ebe1c4ddc1717340ee0f0a5d5737f3e67e3835
+      TREE: 15badcd772eda417e0ac78930e0842f39a130878
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: QwenLM/qwen-code
+          persist-credentials: false
+          ref: 86ebe1c4ddc1717340ee0f0a5d5737f3e67e3835
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Apply the five diffs in a disposable checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$MAIN"
+          git fetch --no-tags --depth=1 https://github.com/jabrailkhalil/qwen-code.git 8dfd297209d81ef504db470016446ca9e0df3b60 9b0ea5350cdc6adda01ae6f603885dc5810c0bbf 7f05d09f55b1731f6a42f2855b300800a5298155 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 5b38550910287b6326ab79afbb81c706ef0b07db e6345e8c8b847f449988f82e90337a3119fded23 f50d4153f86e32da9849c74711680fec4b39c4c1
+          apply_change() {
+            local pr=$1 base=$2 head=$3 expected=$4
+            echo "Testing #$pr $head against $base"
+            git diff --binary --full-index "$base" "$head" | git apply --3way --index -
+            test "$(git write-tree)" = "$expected"
+          }
+          apply_change 22606 8dfd297209d81ef504db470016446ca9e0df3b60 9b0ea5350cdc6adda01ae6f603885dc5810c0bbf 54b7aca7a24cb285e8643f598699c632e34e1ddc
+          apply_change 22593 8dfd297209d81ef504db470016446ca9e0df3b60 7f05d09f55b1731f6a42f2855b300800a5298155 c1428c8c74b8409dcf93f36b15f62e6e04964328
+          apply_change 12130 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 5b38550910287b6326ab79afbb81c706ef0b07db 9878a17695bc74e3140a522cb1d3a5ba55160efd
+          apply_change 15868 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 e6345e8c8b847f449988f82e90337a3119fded23 2e07e72c555fedf5e1e9fd94a5da8bc4cd423d9f
+          apply_change 17060 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 f50d4153f86e32da9849c74711680fec4b39c4c1 15badcd772eda417e0ac78930e0842f39a130878
+          git diff --cached --check
+          git diff --cached --exit-code -- .github
+          git diff --cached --stat
+          test "$(git write-tree)" = "$TREE"
+          test "$(git diff --cached --name-only | wc -l)" -eq 62
+          echo "TMPDIR=$(mktemp -d /var/tmp/qwen-ci-XXXXXX)" >> "$GITHUB_ENV"
+      - name: Install locked dependencies and build
+        id: build
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile --reporter=append-only
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+          test -s packages/web-shell/dist/index.html
+      - name: Run all Web Shell tests
+        working-directory: packages/web-shell
+        run: npm run test -- --maxWorkers=2
+      - name: Exercise review, guest bridge and background task behavior
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: packages/cli
+        run: |
+          npm run test -- --maxWorkers=1 src/commands/review/test-efficacy src/commands/review/lib/guest-exec-bridge src/ui/contexts/BackgroundTaskViewContext.test.tsx src/ui/components/background-view/ src/ui/hooks/useBackgroundTaskView.test.ts src/ui/utils/backgroundWorkUtils.test.ts
+      - name: Check Web Shell types
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: packages/web-shell
+        run: npm run typecheck
+      - name: Check CLI types
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: packages/cli
+        run: NODE_OPTIONS=--max-old-space-size=4096 npm run typecheck
+      - name: Verify the tested tree
+        if: always()
+        run: |
+          test "$(git write-tree)" = "$TREE"
+          git diff --exit-code "$TREE"
