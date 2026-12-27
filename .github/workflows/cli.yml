@@ -1,0 +1,70 @@
+name: Check Qwen CLI approvals and review probes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cli.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cli:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: 'CLI checks for #${{ matrix.pr }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 17060
+            sha: f50d4153f86e32da9849c74711680fec4b39c4c1
+          - pr: 15868
+            sha: 21a5fabd7563bdf6a28ba278187ecd0b5b84c58b
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ${{ matrix.sha }}
+      BASE: 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          persist-credentials: false
+          ref: ${{ matrix.sha }}
+          fetch-depth: 3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Check the merge and install locked dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^2)" = "$BASE"
+          git diff --check "$BASE" HEAD
+          git diff --exit-code "$BASE" HEAD -- .github
+          git diff --stat "$BASE" HEAD
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Build and verify the CLI bundle
+        run: |
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+      - name: Check dismissal, queued approvals and new tasks
+        if: matrix.pr == 17060
+        working-directory: packages/cli
+        run: |
+          npm run test -- --maxWorkers=2 src/ui/contexts/BackgroundTaskViewContext.test.tsx src/ui/components/background-view/ src/ui/hooks/useBackgroundTaskView.test.ts src/ui/utils/backgroundWorkUtils.test.ts
+      - name: Check the review verdicts with real Vitest reports
+        if: matrix.pr == 15868
+        working-directory: packages/cli
+        run: |
+          npm run test -- --maxWorkers=1 src/commands/review/test-efficacy.test.ts src/commands/review/test-efficacy.integration.test.ts src/commands/review/test-efficacy.reporter.test.ts
+      - name: Check types
+        working-directory: packages/cli
+        run: NODE_OPTIONS=--max-old-space-size=4096 npm run typecheck
+      - name: Lint, formatting and working tree
+        run: |
+          git diff -z --name-only "$BASE" HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only "$BASE" HEAD -- packages/cli | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only "$BASE" HEAD -- packages/cli | xargs -0 node_modules/.bin/eslint --max-warnings 0
+          git diff --exit-code
