@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/shadow.yml'
       - '.github/dec27/shadow.ts'
+      - '.github/dec27/upgrade.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,9 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha:
-          - 9b0ea5350cdc6adda01ae6f603885dc5810c0bbf
-          - 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46
+        # Recheck the unmodified baseline only on a manual comparison.
+        sha: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["9b0ea5350cdc6adda01ae6f603885dc5810c0bbf","962e541ba9d054c1fd8e3ccfb8a6646e812f2e46"]' || '["9b0ea5350cdc6adda01ae6f603885dc5810c0bbf"]') }}
     env:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
@@ -52,12 +52,21 @@ jobs:
         run: |
           corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
           test -s packages/web-shell/dist/index.html
+      - name: Install Chromium and WebKit
+        id: browsers
+        timeout-minutes: 6
+        working-directory: source/packages/web-shell
+        run: node ../../node_modules/playwright/cli.js install --with-deps chromium webkit
+      - name: Detect an HTTP 200 on the socket route with an unchanged policy
+        if: matrix.sha == '9b0ea5350cdc6adda01ae6f603885dc5810c0bbf'
+        working-directory: source/packages/web-shell
+        run: NODE_ENV=development node ../../../probes/.github/dec27/upgrade.mjs
       - name: Compare Vite connections in full shadow fixtures
+        if: "!cancelled() && steps.browsers.outcome == 'success'"
         working-directory: source/packages/web-shell
         env:
           WEB_SHELL_E2E_USE_PREVIEW: '1'
         run: |
-          node ../../node_modules/playwright/cli.js install --with-deps chromium webkit
           f=client/e2e/preview.socket.spec.ts
           sed '/^test(/,$d' client/e2e/managed-tool-content.shadow.spec.ts > "$f"
           cat ../../../probes/.github/dec27/shadow.ts >> "$f"

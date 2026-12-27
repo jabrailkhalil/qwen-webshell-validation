@@ -11,3 +11,7 @@ I run these checks on Linux against pinned public commits. Each workflow has rea
 | [#15868 · Review probes](https://github.com/QwenLM/qwen-code/pull/15868) | [CLI build and reporter tests](https://github.com/jabrailkhalil/qwen-webshell-validation/actions/workflows/cli.yml) · [Process isolation](https://github.com/jabrailkhalil/qwen-webshell-validation/actions/workflows/boxed.yml) |
 
 I also test candidate commits here before updating a PR. To match a run to a PR, check the Qwen source SHA in its workflow. The commit shown at the top of the run belongs to this repo.
+
+### Preview connection control
+
+I run `node /path/to/qwen-webshell-validation/.github/dec27/upgrade.mjs` from a built `packages/web-shell` with Chromium installed and `NODE_ENV=development`. I test a real Vite connection, then return HTTP 200 instead of 101 for the upgrade. The browser allows both attempts under the same policy. Only the working server sends the `connected` frame.
