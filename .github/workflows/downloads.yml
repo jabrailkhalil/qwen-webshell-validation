@@ -250,7 +250,7 @@ jobs:
                       print(label, data['numPassedTests'], 'passed, expected failure:', [t['title'] for t in bad])
                       assert len(cases) == 25 and data['numPassedTests'] == 24
                       assert proc.returncode == 1 and len(bad) == data['numFailedTests'] == 1
-                      assert bad[0]['title'] == 'rejects data URLs with ' + reason + ' before decoding or saving'
+                      assert bad[0]['title'] == 'rejects data URLs with ' + repr(reason) + ' before decoding or saving'
                       assert 'expected' in ' '.join(bad[0]['failureMessages']).lower()
           finally:
               path.write_text(original)
