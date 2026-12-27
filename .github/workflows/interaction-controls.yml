@@ -1,0 +1,71 @@
+name: Check download clicks and folder dialog behavior
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/interaction-controls.yml'
+      - 'probes/docx-events.patch'
+      - 'probes/folder-controls.patch'
+      - 'probes/interactions.py'
+permissions:
+  contents: read
+jobs:
+  controls:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: '#${{ matrix.pr }} / ${{ matrix.probe }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 12130
+            probe: docx-events
+            sha: 5b38550910287b6326ab79afbb81c706ef0b07db
+            tree: 6e6cdfed6be9886e49ecfaa8725a2b9f42049598
+          - pr: 22593
+            probe: folder-controls
+            sha: 7f05d09f55b1731f6a42f2855b300800a5298155
+            tree: 2c87d1732094d1b6d25b91a40efd2cc07b4f6918
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      PROBE: ${{ matrix.probe }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: checks
+          sparse-checkout: probes
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ matrix.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm the source commit and apply only extra test assertions
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          test "$(git rev-parse 'HEAD^{tree}')" = "${{ matrix.tree }}"
+          git apply --directory=packages/web-shell "../checks/probes/$PROBE.patch"
+          git diff --stat
+          git diff --check
+          git diff --exit-code -- . ':(exclude)packages/web-shell/client/components/**/*.test.tsx'
+      - name: Install and build Web Shell dependencies
+        working-directory: source
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile --reporter=append-only
+          corepack pnpm --filter '@qwen-code/web-shell^...' --workspace-concurrency=2 run build
+      - name: Run tests and require each negative control to fail at its assertion
+        working-directory: source/packages/web-shell
+        run: python3 ../../../checks/probes/interactions.py "$PROBE"
+      - name: Confirm production sources are untouched
+        if: always()
+        working-directory: source
+        run: git diff --exit-code -- . ':(exclude)packages/web-shell/client/components/**/*.test.tsx'

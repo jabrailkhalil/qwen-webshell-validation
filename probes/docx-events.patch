@@ -1,0 +1,33 @@
+--- a/client/components/artifacts/DocxPreview.test.tsx
++++ b/client/components/artifacts/DocxPreview.test.tsx
+@@ -124,4 +124,18 @@
+   });
+
++  it('keeps the browser link live without a native bridge', async () => {
++    vi.stubGlobal('qwenAndroidDownloadV1', undefined);
++    const frame = render({ downloadName: 'quarterly.docx' });
++    await settle();
++    expect(frame.style.visibility).toBe('visible');
++    const link = container.querySelector<HTMLAnchorElement>('a[download]')!;
++    const click = new Event('click', { bubbles: true, cancelable: true });
++    await act(async () => {
++      link.dispatchEvent(click);
++    });
++    expect(link.download).toBe('quarterly.docx');
++    expect(click.defaultPrevented).toBe(false);
++  });
++
+   it('sends the loaded file to the native download bridge', async () => {
+     const frame = render({ downloadName: 'quarterly.docx' });
+@@ -149,6 +163,9 @@
+     });
+     const download = container.querySelector<HTMLAnchorElement>('a[download]')!;
+-    download.addEventListener('click', (event) => event.preventDefault());
+-    await act(async () => download.click());
++    const click = new Event('click', { bubbles: true, cancelable: true });
++    await act(async () => {
++      download.dispatchEvent(click);
++    });
++    expect(click.defaultPrevented).toBe(true);
+     expect(postMessage).toHaveBeenCalledTimes(1);
+     expect(JSON.parse(postMessage.mock.calls[0]![0])).toMatchObject({
