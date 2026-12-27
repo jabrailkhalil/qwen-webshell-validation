@@ -16,7 +16,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: eac321bcef8e1aa7305fa1301c417601d1b3fa8b
+      SHA: 7f05d09f55b1731f6a42f2855b300800a5298155
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -24,7 +24,7 @@ jobs:
           ref: ${{ env.SHA }}
           path: source
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 10
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -32,11 +32,11 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^)" = "f3ed268aef6340aabeae037e4cc137dec5331157"
-          test "$(git rev-parse HEAD^{tree})" = "c5f4001d8d561abe704e94718d995f494be63bb4"
-          test "$(git rev-parse HEAD~5^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
-          git diff --check HEAD~5^2 HEAD
-          git diff --exit-code HEAD~5^2 HEAD -- .github
+          test "$(git rev-parse HEAD^)" = "eac321bcef8e1aa7305fa1301c417601d1b3fa8b"
+          test "$(git rev-parse HEAD^{tree})" = "2c87d1732094d1b6d25b91a40efd2cc07b4f6918"
+          test "$(git rev-parse HEAD~6^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
+          git diff --check HEAD~6^2 HEAD
+          git diff --exit-code HEAD~6^2 HEAD -- .github
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build Web Shell with its dependencies
@@ -48,9 +48,9 @@ jobs:
       - name: Check the PR files
         working-directory: source
         run: |
-          git diff -z --name-only HEAD~5^2 HEAD | xargs -0 node_modules/.bin/prettier --check
-          git diff -z --name-only HEAD~5^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
-          git diff -z --name-only HEAD~5^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
+          git diff -z --name-only HEAD~6^2 HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only HEAD~6^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
+          git diff -z --name-only HEAD~6^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
       - name: Test the picker, remote workers and the dialog
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
@@ -66,7 +66,7 @@ jobs:
           root = Path('client/components/dialogs')
           dialog = root / 'AddWorkspaceDialog.tsx'
           tests = [root / f'AddWorkspaceDialog.{k}.test.tsx' for k in ('folder-browser','touch-inputs')]
-          old = {f: sp.check_output(['git', 'show', 'HEAD^:packages/web-shell/' + str(f)]) for f in tests}
+          old = {f: sp.check_output(['git', 'show', 'HEAD~2:packages/web-shell/' + str(f)]) for f in tests}
           new = {f: f.read_bytes() for f in tests}
           src = dialog.read_text()
           desktop = 'leaves desktop inputs and adjacent buttons at their compact size on a fine pointer'
@@ -100,6 +100,36 @@ jobs:
               dialog.write_text(src)
               for f, data in new.items():
                   f.write_bytes(data)
+          PY
+          git diff --exit-code
+      - name: Verify the regression on the previous dialog and the desktop control
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          python3 - <<'PY'
+          import json, subprocess as sp, tempfile
+          from pathlib import Path
+          dialog = Path("client/components/dialogs/AddWorkspaceDialog.tsx")
+          saved = dialog.read_bytes()
+          bad = sp.check_output(['git','show','HEAD^:packages/web-shell/'+str(dialog)])
+          wrong = saved.replace(b'browseDirectories && !coarsePointer ? inputRef : undefined', b'undefined')
+          assert wrong != saved
+          with tempfile.TemporaryDirectory() as tmp:
+              for i, (name, data, want) in enumerate([('before', bad, 'keeps input fields'),('lost desktop focus',wrong,'leaves desktop inputs'), ('after', saved, None)]):
+                  try:
+                      dialog.write_bytes(data)
+                      out = Path(tmp)/f'{i}.json'
+                      call = sp.run(['corepack','pnpm','exec','vitest','run','AddWorkspaceDialog.touch-inputs.test.tsx','--maxWorkers=1','--reporter=json','--outputFile='+str(out)])
+                      results = json.loads(out.read_text())
+                      cases=[x for f in results['testResults'] for x in f['assertionResults']]
+                      errors=[x for x in cases if x['status']!='passed']
+                      print(name, [(x['title'],x['status']) for x in cases],flush=True)
+                      assert len(cases)==2 and len(errors)==call.returncode==int(want is not None)
+                      if want:
+                          assert errors[0]['title'].startswith(want)
+                          assert 'expected' in ' '.join(errors[0]['failureMessages']).lower()
+                  finally:
+                      dialog.write_bytes(saved)
           PY
           git diff --exit-code
       - name: Check types
@@ -170,4 +200,131 @@ jobs:
           target.write_text(s.replace(anchor,observe+anchor))
           PY
           node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 workspace-height-control.spec.ts -g 'phone folder browser'
+          git diff --exit-code
+
+      - name: Compare tap-to-edit and keyboard entry before and after the change
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          set -eu
+          mkdir -p "$GITHUB_WORKSPACE/shots"
+          f=client/e2e/web-shell.focus.spec.ts
+          sed '/^test(/,$d' client/e2e/web-shell.remote-workspace-add.spec.ts > "$f"
+          cat >> "$f" <<'EOF'
+          test('check initial focus, tap, and edit', async ({page}, testInfo) => {
+            const phone = testInfo.project.name === 'iphone';
+            const stage = process.env.STAGE;
+            const label = stage+'-'+testInfo.project.name;
+            const scenario = hostScenario(LOCAL_CWD, {'/srv/': ['one','two','three']});
+            scenario.capabilities.features = [...workspaceFeatures, 'native_directory_picker','git_workspace_clone'];
+            await installHost(page, scenario, testInfo);
+            await page.emulateMedia({colorScheme: phone ? 'dark' : 'light'});
+            await gotoSourceShell(page);
+            await page.evaluate(() => {
+              (window as any).focusLog = [];
+              document.addEventListener('focusin',(e) => {
+                const node = e.composedPath()[0] as HTMLElement;
+                (window as any).focusLog.push(node.id || node.getAttribute('aria-label') || node.tagName);
+              }, true);
+            });
+            if (phone) {
+              await page.getByRole('button', { name: 'Toggle menu' }).tap();
+              await page.getByRole('button',{name: 'Add workspace', exact: true}).tap();
+            } else {
+              await openFolderBrowser(page);
+            }
+            const dialog = addWorkspaceDialog(page);
+            const path = dialog.getByRole('combobox', { name: 'Directory path' });
+            await expect(dialog.getByRole('option')).toHaveCount(3);
+            const touch = await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches);
+            expect(touch).toBe(phone);
+            const log = () => page.evaluate(() => (window as any).focusLog);
+            console.log(label, 'before gesture', await log());
+            if (phone && stage === 'after') {
+              await expect(dialog.getByRole('button',{name:'Fullscreen',exact:true})).toBeFocused();
+              expect(await log()).not.toContain('add-workspace-path');
+            } else {
+              await expect(path).toBeFocused();
+            }
+            const dir = process.env.GITHUB_WORKSPACE + '/shots/';
+            await page.screenshot({path:dir+label+'-opening.png',animations:'disabled'});
+            if (phone) await path.tap();
+            await expect(path).toBeFocused();
+            await page.keyboard.press('End');
+            await page.keyboard.type('x');
+            await expect(path).toHaveValue(/x$/);
+            console.log(label, 'after input', await log(), await path.inputValue());
+            await page.screenshot({path:dir+label+'-typed.png',animations:'disabled'});
+          });
+          EOF
+          compare_focus () {
+            node ../../node_modules/playwright/cli.js test --project=chromium --workers=1 --retries=0 web-shell.focus.spec.ts
+            node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.focus.spec.ts
+          }
+          export STAGE=after
+          compare_focus
+          file=client/components/dialogs/AddWorkspaceDialog.tsx
+          trap 'git restore --worktree -- "$file"' EXIT
+          git restore --source=HEAD^ --worktree -- "$file"
+          corepack pnpm exec vite build
+          export STAGE=before
+          compare_focus
+          git restore --worktree -- "$file"
+          test "$(find ../../../shots -name '*.png' | wc -l)" = 8
+          git diff --exit-code
+      - name: Collect focus screenshots
+        if: "!cancelled()"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: folder-focus
+          path: shots/*.png
+          retention-days: 14
+          if-no-files-found: error
+  bundle:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: 7f05d09f55b1731f6a42f2855b300800a5298155
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm tree and install pinned dependencies
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^)" = "eac321bcef8e1aa7305fa1301c417601d1b3fa8b"
+          test "$(git rev-parse HEAD^{tree})" = "2c87d1732094d1b6d25b91a40efd2cc07b4f6918"
+          test "$(git rev-parse HEAD~6^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
+          git diff --check HEAD~6^2 HEAD
+          git diff --exit-code HEAD~6^2 HEAD -- .github
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Build, bundle and smoke test the CLI
+        working-directory: source
+        run: |
+          echo "TMPDIR=$(mktemp -d /var/tmp/qwen-focus-XXXXXX)" >> "$GITHUB_ENV"
+          export npm_config_workspace_concurrency=1
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+      - name: Run type checks and verify the tree
+        working-directory: source
+        run: |
+          export npm_config_workspace_concurrency=1
+          npm run typecheck
           git diff --exit-code
