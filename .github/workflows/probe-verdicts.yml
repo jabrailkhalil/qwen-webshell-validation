@@ -1,0 +1,87 @@
+name: Check review probe verdicts
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/probe-verdicts.yml
+      - probes/verdict_controls.py
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+  QWEN_SKIP_PREPARE: '1'
+  SOURCE: e6345e8c8b847f449988f82e90337a3119fded23
+  TREE: 9c1ac73a9b403508d29898889a6c9f09414f18f9
+  BASE: 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46
+  PREVIOUS: 21a5fabd7563bdf6a28ba278187ecd0b5b84c58b
+jobs:
+  probes:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: '#15868 / ${{ matrix.stage }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [tests, controls, checks]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: suite
+          sparse-checkout: probes
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          path: qwen
+          persist-credentials: false
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm source, ancestry and test scope
+        working-directory: qwen
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          git merge-base --is-ancestor "$PREVIOUS" HEAD
+          test "$(git rev-parse "$PREVIOUS^2")" = "$BASE"
+          git diff --check "$BASE" HEAD
+          git diff --exit-code "$BASE" HEAD -- . ':(exclude)packages/cli/src/commands/review'
+          git diff --stat "$BASE" HEAD
+          corepack enable
+          corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Build and verify the CLI
+        id: build
+        working-directory: qwen
+        run: |
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+      - name: Run unit, integration, reporter, isolation and guest bridge tests
+        if: matrix.stage == 'tests'
+        working-directory: qwen/packages/cli
+        run: |
+          npm run test -- --maxWorkers=1 src/commands/review/test-efficacy src/commands/review/lib/guest-exec-bridge
+      - name: Compare with the pre-review code and remove the baseline reason
+        if: matrix.stage == 'controls'
+        working-directory: qwen/packages/cli
+        run: python3 ../../../suite/probes/verdict_controls.py
+      - name: Check CLI types
+        if: matrix.stage == 'checks'
+        working-directory: qwen/packages/cli
+        run: NODE_OPTIONS=--max-old-space-size=4096 npm run typecheck
+      - name: Check formatting and lint
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.stage == 'checks'"
+        working-directory: qwen
+        run: |
+          git diff -z --name-only "$BASE" HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only "$BASE" HEAD | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only "$BASE" HEAD | xargs -0 node_modules/.bin/eslint --max-warnings 0
+      - name: Check tracked files
+        if: always()
+        working-directory: qwen
+        run: git diff --exit-code
