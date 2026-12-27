@@ -1,0 +1,50 @@
+name: Check the full Web Shell suite and CLI bundle
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/full-shell.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cli:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: 'Workspace picker compatibility for #22593'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: 73ab981511e3275527b1f134ad73b9935384373e
+      BASE: 8dfd297209d81ef504db470016446ca9e0df3b60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          persist-credentials: false
+          ref: 73ab981511e3275527b1f134ad73b9935384373e
+          fetch-depth: 6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Check the merge and install locked dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD~3^2)" = "$BASE"
+          git diff --check "$BASE" HEAD
+          git diff --exit-code "$BASE" HEAD -- .github
+          git diff --stat "$BASE" HEAD
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Build and verify the CLI bundle
+        run: |
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+          test -s packages/web-shell/dist/index.html
+      - name: Run all Web Shell unit tests
+        working-directory: packages/web-shell
+        run: npm run test -- --maxWorkers=2
+      - name: Check for tracked changes
+        run: git diff --exit-code
