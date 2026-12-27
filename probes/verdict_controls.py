@@ -14,11 +14,13 @@ UNIT = ROOT / "test-efficacy.test.ts"
 
 
 def check(files, cases):
+    # Vitest quotes the strings it substitutes into parameterized titles.
+    selectors = ["non-assertion-failure" if title.startswith("names ") else title.removesuffix(" is gated") for title in cases]
     with tempfile.TemporaryDirectory() as work:
         path = Path(work, "vitest.json")
         result = subprocess.run([
             "corepack", "pnpm", "exec", "vitest", "run", *map(str, files),
-            "-t", "|".join(cases), "--maxWorkers=1", "--reporter=json",
+            "-t", "|".join(selectors), "--maxWorkers=1", "--reporter=json",
             "--outputFile=" + str(path)
         ])
         report = json.loads(path.read_text())
@@ -30,7 +32,7 @@ def check(files, cases):
     assert report["numPassedTests"] == 0
     assert len(failures) == report["numFailedTests"] == len(cases)
     for title in cases:
-        match, = [row for row in failures if title in row["title"]]
+        match, = [row for row in failures if title in row["title"].replace("'", "").replace('"', "")]
         assert match["failureMessages"][0].startswith("AssertionError")
     print("Verified", len(cases), "expected assertion failures", flush=True)
 
