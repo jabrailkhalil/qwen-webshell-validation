@@ -1,0 +1,89 @@
+name: Check the mobile workspace picker
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/workspace.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: 7b30179df6a7b2008eb72ab7c5661924a7f3af23
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm tree and install pinned dependencies
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD~2^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
+          git diff --check HEAD~2^2 HEAD
+          git diff --exit-code HEAD~2^2 HEAD -- .github
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Build Web Shell with its dependencies
+        id: build
+        working-directory: source
+        run: |
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+          test -s packages/web-shell/dist/index.html
+      - name: Check the PR files
+        working-directory: source
+        run: |
+          git diff -z --name-only HEAD~2^2 HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only HEAD~2^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
+          git diff -z --name-only HEAD~2^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
+      - name: Test the picker, remote workers and the dialog
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: npm run test -- --maxWorkers=2 client/components/dialogs/AddWorkspaceDialog client/components/dialogs/DialogShell.test.tsx
+      - name: Check types
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: npm run typecheck
+      - name: Install Chromium and WebKit
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium webkit
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium webkit; fi
+      - name: Run workspace and worker scenarios in Chromium
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          test -s dist/index.html
+          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts
+      - name: Exercise the same phone test under iPhone 13 emulation
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          test -s dist/index.html
+          cat > playwright.phone-check.config.ts <<'EOF'
+          import { defineConfig, devices } from '@playwright/test';
+          import config from './playwright.config';
+          export default defineConfig({
+            ...config,
+            projects: [{ name: 'iphone', use: { ...devices['iPhone 13'] } }],
+          });
+          EOF
+          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'
