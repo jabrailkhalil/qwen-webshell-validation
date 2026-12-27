@@ -1,0 +1,75 @@
+name: Compare cancel and save across touch and keyboard
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/confirmation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node:
+    name: 'Chromium, simulated Android bridge'
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      NODE_OPTIONS: '--max-old-space-size=4608'
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: probes
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: jabrailkhalil/qwen-code
+          persist-credentials: false
+          path: source
+          ref: 5b38550910287b6326ab79afbb81c706ef0b07db
+          fetch-depth: 6
+      - name: Verify the tested snapshot
+        run: |
+          mkdir evidence
+          test "$(git -C source rev-parse HEAD)" = "5b38550910287b6326ab79afbb81c706ef0b07db"
+          test "$(git -C source rev-parse HEAD^)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source diff --name-only HEAD^ HEAD | wc -l)" = 3
+          test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "8617a7da98fab8a09a085cb92f67508417e4d7c2"
+          git -C source diff --exit-code HEAD^ HEAD -- packages/mobile-shell .github
+          test "$(git -C source rev-parse HEAD~2^2)" = "962e541ba9d054c1fd8e3ccfb8a6646e812f2e46"
+          test "$(git -C source write-tree)" = "6e6cdfed6be9886e49ecfaa8725a2b9f42049598"
+          git -C source diff --check 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 HEAD
+          git -C source diff --stat 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Set up Chromium and the two fixtures
+        working-directory: source
+        run: |
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+          node node_modules/playwright/cli.js install --with-deps chromium
+          mkdir ../shots
+          cp ../probes/probes/confirmation.mjs packages/web-shell/
+          cp ../probes/probes/confirmation.tsx packages/web-shell/client/
+          printf '%s' '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><div id="root"></div><script type="module" src="/confirmation.tsx"></script>' > packages/web-shell/client/save-probe.html
+      - name: Compare exactly the same interactions across both revisions
+        working-directory: source/packages/web-shell
+        run: |
+          a=client/components/artifacts
+          trap 'git restore --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"' EXIT
+          git restore --source=HEAD^ --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
+          node confirmation.mjs before
+          git restore --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
+          git diff --exit-code
+          node confirmation.mjs after
+          test "$(find ../../../shots -name '*.png' | wc -l)" = 8
+          git diff --exit-code
+      - name: Keep the UI evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: save-confirmation
+          path: shots/*.png
+          retention-days: 14
+          if-no-files-found: error
