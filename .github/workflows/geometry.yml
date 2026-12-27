@@ -1,0 +1,72 @@
+name: Measure mobile WebKit geometry
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/geometry.yml'
+      - '.github/dec27/geometry.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sha:
+          - 7b30179df6a7b2008eb72ab7c5661924a7f3af23
+          - 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: probes
+          sparse-checkout: .github/dec27
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm tree and install pinned dependencies
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Build Web Shell with its dependencies
+        id: build
+        working-directory: source
+        run: |
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+          test -s packages/web-shell/dist/index.html
+      - name: Measure both revisions in the same iPhone 13 environment
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          node ../../node_modules/playwright/cli.js install --with-deps webkit
+          f=client/e2e/web-shell.geometry.spec.ts
+          sed '/^test(/,$d' client/e2e/web-shell.remote-workspace-add.spec.ts > "$f"
+          cat ../../../probes/.github/dec27/geometry.ts >> "$f"
+          cat > playwright.geometry.config.ts <<'EOF'
+          import { defineConfig, devices } from '@playwright/test';
+          import config from './playwright.config';
+          export default defineConfig({
+            ...config,
+            projects: [{ name: 'iphone', use: { ...devices['iPhone 13'] } }],
+          });
+          EOF
+          node ../../node_modules/playwright/cli.js test --config playwright.geometry.config.ts --workers=1 --retries=0 web-shell.geometry.spec.ts
