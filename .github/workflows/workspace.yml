@@ -16,7 +16,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 73ab981511e3275527b1f134ad73b9935384373e
+      SHA: f3ed268aef6340aabeae037e4cc137dec5331157
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -24,7 +24,7 @@ jobs:
           ref: ${{ env.SHA }}
           path: source
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 7
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -32,9 +32,9 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD~3^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
-          git diff --check HEAD~3^2 HEAD
-          git diff --exit-code HEAD~3^2 HEAD -- .github
+          test "$(git rev-parse HEAD~4^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
+          git diff --check HEAD~4^2 HEAD
+          git diff --exit-code HEAD~4^2 HEAD -- .github
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build Web Shell with its dependencies
@@ -46,9 +46,9 @@ jobs:
       - name: Check the PR files
         working-directory: source
         run: |
-          git diff -z --name-only HEAD~3^2 HEAD | xargs -0 node_modules/.bin/prettier --check
-          git diff -z --name-only HEAD~3^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
-          git diff -z --name-only HEAD~3^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
+          git diff -z --name-only HEAD~4^2 HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only HEAD~4^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
+          git diff -z --name-only HEAD~4^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
       - name: Test the picker, remote workers and the dialog
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
@@ -87,3 +87,38 @@ jobs:
           });
           EOF
           node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'
+      - name: Confirm the height check catches a subpixel reduction on the real list
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('client/e2e/web-shell.remote-workspace-add.spec.ts')
+          s = path.read_text()
+          anchor = '    await fullscreen.tap();'
+          assert s.count(anchor) == 1
+          observe = """
+              const original = await borderBoxHeight(list);
+              const rect = await list.boundingBox();
+              console.log('Rotated list', JSON.stringify({original, rect}));
+              expect(original).toBe(112);
+              for (const limit of [111.984375, 111]) {
+                await list.evaluate((node: HTMLElement, px: number) => {
+                  node.style.minHeight = px + 'px';
+                }, limit);
+                const reduced = await borderBoxHeight(list);
+                console.log('Deliberate reduction', JSON.stringify({limit, reduced}));
+                expect(reduced).toBe(limit);
+                expect(reduced).toBeLessThan(112);
+              }
+              await list.evaluate((node: HTMLElement) => node.style.removeProperty('min-height'));
+              expect(await borderBoxHeight(list)).toBe(112);
+          """
+          target = path.with_name("workspace-height-control.spec.ts")
+          assert not target.exists()
+          target.write_text(s.replace(anchor,observe+anchor))
+          PY
+          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 workspace-height-control.spec.ts -g 'phone folder browser'
+          git diff --exit-code
