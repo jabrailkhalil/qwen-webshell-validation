@@ -16,7 +16,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: f3ed268aef6340aabeae037e4cc137dec5331157
+      SHA: eac321bcef8e1aa7305fa1301c417601d1b3fa8b
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -24,7 +24,7 @@ jobs:
           ref: ${{ env.SHA }}
           path: source
           persist-credentials: false
-          fetch-depth: 7
+          fetch-depth: 8
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -32,9 +32,11 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD~4^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
-          git diff --check HEAD~4^2 HEAD
-          git diff --exit-code HEAD~4^2 HEAD -- .github
+          test "$(git rev-parse HEAD^)" = "f3ed268aef6340aabeae037e4cc137dec5331157"
+          test "$(git rev-parse HEAD^{tree})" = "c5f4001d8d561abe704e94718d995f494be63bb4"
+          test "$(git rev-parse HEAD~5^2)" = "8dfd297209d81ef504db470016446ca9e0df3b60"
+          git diff --check HEAD~5^2 HEAD
+          git diff --exit-code HEAD~5^2 HEAD -- .github
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build Web Shell with its dependencies
@@ -46,13 +48,60 @@ jobs:
       - name: Check the PR files
         working-directory: source
         run: |
-          git diff -z --name-only HEAD~4^2 HEAD | xargs -0 node_modules/.bin/prettier --check
-          git diff -z --name-only HEAD~4^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
-          git diff -z --name-only HEAD~4^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
+          git diff -z --name-only HEAD~5^2 HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only HEAD~5^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint
+          git diff -z --name-only HEAD~5^2 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint
       - name: Test the picker, remote workers and the dialog
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
         run: npm run test -- --maxWorkers=2 client/components/dialogs/AddWorkspaceDialog client/components/dialogs/DialogShell.test.tsx
+      - name: Check responsive layout and no-provider guards against the previous tests
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, subprocess as sp, tempfile
+
+          root = Path('client/components/dialogs')
+          dialog = root / 'AddWorkspaceDialog.tsx'
+          tests = [root / f'AddWorkspaceDialog.{k}.test.tsx' for k in ('folder-browser','touch-inputs')]
+          old = {f: sp.check_output(['git', 'show', 'HEAD^:packages/web-shell/' + str(f)]) for f in tests}
+          new = {f: f.read_bytes() for f in tests}
+          src = dialog.read_text()
+          desktop = 'leaves desktop inputs and adjacent buttons at their compact size on a fine pointer'
+          no_provider = 'clears a failed registration when Enter descends into a folder'
+          controls = [
+              ('tall desktop list', "coarsePointer ? 'min-h-28' : 'max-sm:min-h-28'", "'min-h-28'", desktop),
+              ('unconditional row padding', 'max-sm:py-3 max-sm:leading-5', 'py-3 max-sm:leading-5', desktop),
+              ('unconditional row line height', 'max-sm:py-3 max-sm:leading-5', 'max-sm:py-3 leading-5', desktop),
+              ('loading without suggestions', 'onSuggest &&\n                          canListFolders', 'canListFolders', no_provider),
+          ]
+          try:
+              with tempfile.TemporaryDirectory() as tmp:
+                  for i, (name, before, after, target) in enumerate(controls):
+                      assert src.count(before) == 1, name
+                      dialog.write_text(src.replace(before,after))
+                      for label, contents in [('previous',old),('current',new)]:
+                          for f, data in contents.items():
+                              f.write_bytes(data)
+                          output = Path(tmp) / f'{label}-{i}.json'
+                          proc = sp.run(['corepack','pnpm','exec','vitest','run',*map(str,tests),'--maxWorkers=1','--reporter=json','--outputFile='+str(output)])
+                          report = json.loads(output.read_text())
+                          cases = [t for group in report['testResults'] for t in group['assertionResults']]
+                          failures = [t for t in cases if t['status'] != 'passed']
+                          print(name,label,report['numPassedTests'],'passed', [t['title'] for t in failures],flush=True)
+                          assert len(cases) == 8 and any(t['title'] == target for t in cases)
+                          assert len(failures) == report['numFailedTests'] == proc.returncode == int(label == 'current')
+                          if failures:
+                              assert failures[0]['title'] == target
+                              assert 'expected' in ' '.join(failures[0]['failureMessages']).lower()
+          finally:
+              dialog.write_text(src)
+              for f, data in new.items():
+                  f.write_bytes(data)
+          PY
+          git diff --exit-code
       - name: Check types
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
