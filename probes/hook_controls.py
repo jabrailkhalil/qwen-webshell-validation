@@ -35,16 +35,29 @@ def check(files, cases):
     print("Verified", len(cases), "expected assertion failures", flush=True)
 
 
-source, reporter = SOURCE.read_bytes(), REPORTER.read_bytes()
+PLUGIN = ROOT / "test-efficacy-probe-reporter.ts"
+BOXED = ROOT / "test-efficacy.boxed.test.ts"
+GUEST = ROOT / "lib/guest-exec-bridge.e2e.test.ts"
+source, reporter, plugin = SOURCE.read_bytes(), REPORTER.read_bytes(), PLUGIN.read_bytes()
+
+
+def replace(file, data, old, new):
+    assert data.count(old) == 1
+    file.write_bytes(data.replace(old, new))
+
+
+def prior(name):
+    return subprocess.check_output([
+        "git", "show", os.environ[name] + ":packages/cli/" + SOURCE.as_posix()
+    ])
+
+
 try:
-    previous = os.environ["PREVIOUS"]
-    SOURCE.write_bytes(subprocess.check_output([
-        "git", "show", previous + ":packages/cli/" + SOURCE.as_posix()
-    ]))
-    # The previous code has only the JSON reporter. Remove the extra
-    # reporter import and argument. Leave the fixtures and assertions intact.
-    assert reporter.count(b"PROBE_REPORTER,") == 2
-    REPORTER.write_bytes(reporter.replace(b"PROBE_REPORTER,", b""))
+    SOURCE.write_bytes(prior("PREVIOUS"))
+    # Before R2 there was no supplemental reporter. Preserve every assertion.
+    assert reporter.count(b"PROBE_REPORTER,") == 1
+    replace(REPORTER, reporter.replace(b"PROBE_REPORTER,", b""),
+            b"import { PROBE_REPORTER } from './test-efficacy-probe-reporter.js';", b"")
     check([REPORTER, DIAGNOSTICS], [
         "unassociated label",
         "beforeEach assertion",
@@ -55,11 +68,28 @@ try:
         "empty peer: true",
         "empty peer: false",
     ])
+    # R2 exported the reporter directly from the classifier module.
+    SOURCE.write_bytes(prior("R2"))
+    replace(REPORTER, reporter, b"./test-efficacy-probe-reporter.js", b"./test-efficacy.js")
+    check([REPORTER], ["async cleanup", "stackless cleanup", "stackless onTestFinished", "custom matcher"])
+    SOURCE.write_bytes(source)
     REPORTER.write_bytes(reporter)
-    name = b"error.name === 'TestingLibraryElementError' ||"
-    assert source.count(name) == 1
-    SOURCE.write_bytes(source.replace(name, b""))
+
+    replace(PLUGIN, plugin, b"error.name === 'TestingLibraryElementError' ||", b"")
     check([REPORTER], ["ambiguous query"])
+    replace(PLUGIN, plugin, b".slice(first)", b".slice(0)")
+    check([REPORTER], ["previous attempt failed in cleanup"])
+    PLUGIN.write_bytes(plugin)
+
+    replace(SOURCE, source, b"if (entry.verdict !== 'inconclusive') return [];", b"")
+    check([DIAGNOSTICS], ["empty peer: true"])
+    replace(SOURCE, source, b"causes.sort()", b"causes")
+    check([DIAGNOSTICS], ["empty peer: true"])
+
+    # Drop only the extra reporter in both shell transports. Keep filenames.
+    replace(SOURCE, source, b"quotedArgs = probeArgs.map", b"quotedArgs = probes.map")
+    check([BOXED, GUEST], ["spawns bwrap with allowlisted env", "surfaces the close failure reason in the test-efficacy boundary note"])
 finally:
     SOURCE.write_bytes(source)
     REPORTER.write_bytes(reporter)
+    PLUGIN.write_bytes(plugin)
