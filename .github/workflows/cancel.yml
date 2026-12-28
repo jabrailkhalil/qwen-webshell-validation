@@ -60,6 +60,15 @@ jobs:
           free -h
           df -h .
           QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Build and bundle the candidate
+        if: "!cancelled() && steps.install.outcome == 'success'"
+        working-directory: source
+        run: |
+          export npm_config_workspace_concurrency=1
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
       - name: Reproduce both exports on the prior Web Shell
         working-directory: source/packages/web-shell
         run: |
@@ -100,15 +109,6 @@ jobs:
           cp "$GITHUB_WORKSPACE/probes/probes/WorkspaceFileDownloadBar.cancel.test.tsx" "$path"
           corepack pnpm exec vitest run WorkspaceFileDownloadBar --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/after.json" --maxWorkers=1 --minWorkers=1
           jq -e '.numPassedTests == 8 and .numFailedTests == 0 and .numPendingTests == 0' "$GITHUB_WORKSPACE/evidence/after.json"
-      - name: Build and bundle the candidate
-        if: "!cancelled() && steps.install.outcome == 'success'"
-        working-directory: source
-        run: |
-          export npm_config_workspace_concurrency=1
-          npm run build
-          npm run bundle
-          node dist/cli.js --version
-          node dist/cli.js --help > /dev/null
       - name: Test downloads, previews, sessions and export actions
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source/packages/web-shell
