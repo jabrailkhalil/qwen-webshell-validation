@@ -8,7 +8,7 @@ import tempfile
 ROOT = Path("src/commands/review")
 SOURCE = ROOT / "test-efficacy.ts"
 REPORTER = ROOT / "test-efficacy.reporter.test.ts"
-INTEGRATION = ROOT / "test-efficacy.integration.test.ts"
+DIAGNOSTICS = ROOT / "test-efficacy.diagnostics.test.ts"
 
 
 def check(files, cases):
@@ -45,7 +45,7 @@ try:
     # reporter import and argument. Leave the fixtures and assertions intact.
     assert reporter.count(b"PROBE_REPORTER,") == 2
     REPORTER.write_bytes(reporter.replace(b"PROBE_REPORTER,", b""))
-    check([REPORTER, INTEGRATION], [
+    check([REPORTER, DIAGNOSTICS], [
         "unassociated label",
         "beforeEach assertion",
         "afterEach assertion",
