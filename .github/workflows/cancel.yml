@@ -77,10 +77,21 @@ jobs:
           test "$(git rev-parse HEAD^)" = "92108458a99fb395210114a25f3c1951a876e16e"
           trap 'git restore --worktree -- "$a.tsx" "$b.tsx"' EXIT
           git restore --source=92108458a99fb395210114a25f3c1951a876e16e --worktree -- "$a.tsx" "$b.tsx"
+          # A browser download revokes the Blob URL one second later. Run the
+          # deliberate native failures outside the browser revoke spy's process.
+          new_cases='sends the recovery HTML to Android and surfaces a failed save|confirms a portable ZIP only after Android saves it'
+          args=("$a.test.tsx" "$b.test.tsx" --reporter=default --reporter=json --maxWorkers=1)
+          out="$GITHUB_WORKSPACE/evidence"
+          corepack pnpm exec vitest run "${args[@]}" -t "^(?!.*($new_cases))" --outputFile.json="$out/others.json"
           rc=0
-          corepack pnpm exec vitest run "$a.test.tsx" "$b.test.tsx" --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before-exports.json" --maxWorkers=1 || rc=$?
+          corepack pnpm exec vitest run "${args[@]}" -t "$new_cases" --outputFile.json="$out/new.json" || rc=$?
           test "$rc" = 1
-          jq -e '.numFailedTests == 2 and .numPassedTests > 5 and ([.testResults[].assertionResults[] | select(.status=="failed") | .title] | sort) == ["confirms a portable ZIP only after Android saves it","sends the recovery HTML to Android and surfaces a failed save"]' "$GITHUB_WORKSPACE/evidence/before-exports.json"
+          jq -s -e '
+            (.[0].numPassedTests == 48 and .[0].numFailedTests == 0) and
+            (.[1].numFailedTests == 2 and .[1].numPassedTests == 0) and
+            ([.[].testResults[].assertionResults[] | select(.status=="failed") | .title] | sort) == ["confirms a portable ZIP only after Android saves it","sends the recovery HTML to Android and surfaces a failed save"] and
+            ([.[].testResults[].assertionResults[] | select(.status=="failed") | (.failureMessages | join(" ") | contains("to be called with arguments"))] == [true,true]) and
+            ([.[].testResults[].assertionResults[] | select(.status=="failed" or .status=="passed") | .fullName] | unique | length) == 50' "$out/others.json" "$out/new.json"
       - name: Inspect both session exports on the candidate
         if: "!cancelled() && steps.install.outcome == 'success'"
         working-directory: source/packages/web-shell
