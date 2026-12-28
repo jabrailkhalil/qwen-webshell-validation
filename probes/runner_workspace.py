@@ -59,4 +59,14 @@ with tempfile.TemporaryDirectory() as work:
     check(prev, False, old)
     check(head, False, new)
     check(head, True, dict(new,nested=True))
+    with (wd/'assertions.test.js').open("a") as out:
+        out.write('''
+        const same = new Error("again")
+        expect.extend({ toRetry(){throw same} })
+        let n=0
+        it("retry",{retry:1},()=>{ if (n++) throw same; expect(1).toRetry() })
+        ''')
+    check(os.environ["FIRST"], True, dict(new, nested=True, retry=True))
+    check(head, True, dict(new, nested=True, retry=False))
+    print("Verified the same Error cannot carry assertion evidence between retries.")
     print("Verified 4 changed verdicts, 4 controls and a real 1.6.1 project on the 3.2.7 runner.")
