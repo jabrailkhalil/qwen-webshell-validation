@@ -1,0 +1,99 @@
+name: Test the preview HMR binding with and without the fix
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/preview-binding.yml
+      - probes/vite-config.preview-hmr.test.ts
+permissions:
+  contents: read
+jobs:
+  preview-binding:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      QWEN_SKIP_PREPARE: '1'
+      SHA: 4f9e50b96f3938062ff81b87ae31be99be878a12
+      BASE: bdd656936718b391f94c2b677cd4fc27388b6165
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: suite
+          sparse-checkout: probes
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: source
+          ref: ${{ env.SHA }}
+          repository: jabrailkhalil/qwen-code
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm source, install locked dependencies and build
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^2)" = "$BASE"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+          test ! -e packages/web-shell/client/vite-config.preview-hmr.test.ts
+          cp ../suite/probes/vite-config.preview-hmr.test.ts packages/web-shell/client/
+      - name: Exercise the original config, the PR and a one-line revert
+        working-directory: source/packages/web-shell
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess as sp, tempfile
+          from pathlib import Path
+          config = Path("vite.config.ts")
+          fixed = config.read_bytes()
+          binding = b"hmr: { server: previewServer.httpServer },"
+          assert fixed.count(binding) == 1
+          original = sp.check_output(["git", "show", os.environ["BASE"]+":packages/web-shell/vite.config.ts"])
+          assert b"hmr: false," in original
+
+          def check(label, contents, positive):
+              config.write_bytes(contents)
+              with tempfile.TemporaryDirectory() as work:
+                  output = Path(work) / "report.json"
+                  run = sp.run(["corepack", "pnpm", "exec", "vitest", "run",
+                              "client/vite-config.preview-hmr.test.ts", "--maxWorkers=1", "--minWorkers=1",
+                              "--reporter=verbose", "--reporter=json", "--outputFile.json=" + str(output)])
+                  data = json.loads(output.read_text())
+              tests = [t for group in data["testResults"] for t in group["assertionResults"]]
+              print(label, [(t["title"], t["status"]) for t in tests], flush=True)
+              assert len(tests) == 2 and not data.get("numPendingTests", 0)
+              disabled, = [t for t in tests if "enabled: false" in t["title"]]
+              enabled, = [t for t in tests if "enabled: true" in t["title"]]
+              assert disabled["status"] == "passed"
+              if positive:
+                  assert run.returncode == 0 and data["numPassedTests"] == 2 and enabled["status"] == "passed"
+              else:
+                  assert run.returncode == 1 and data["numFailedTests"] == 1
+                  assert enabled["status"] == "failed"
+                  assert "HMR must share the preview HTTP server" in enabled["failureMessages"][0]
+
+          try:
+              check("base", original, False)
+              check("PR", fixed, True)
+              check("binding reverted", fixed.replace(binding, b"hmr: false,"), False)
+          finally:
+              config.write_bytes(fixed)
+          PY
+      - name: Run existing preview tests alongside both new cases
+        working-directory: source/packages/web-shell
+        run: npm run test -- client/vite-config
+      - name: Check types and source integrity
+        if: always()
+        working-directory: source/packages/web-shell
+        run: |
+          npm run typecheck
+          ../../node_modules/.bin/prettier --check client/vite-config.preview-hmr.test.ts
+          ../../node_modules/.bin/oxlint --deny-warnings client/vite-config.preview-hmr.test.ts
+          ../../node_modules/.bin/eslint --max-warnings 0 client/vite-config.preview-hmr.test.ts
+          git diff --exit-code
