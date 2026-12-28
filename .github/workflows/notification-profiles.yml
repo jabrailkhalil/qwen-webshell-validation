@@ -1,0 +1,52 @@
+name: Browser notification profiles
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/notification-profiles.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - topic: notifications
+            sha: aaa09c3297925916fd9e8c7c81f33f7493be4b61
+    name: ${{ matrix.topic }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: QwenLM/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Build exact revision
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+
+      - name: Test the original spec and profile-specific expectations
+        run: |
+          cd source
+          node node_modules/playwright/cli.js install --with-deps chromium
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
+          cd ..
+          python3 browser-profiles.py
