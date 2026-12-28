@@ -1,0 +1,48 @@
+name: Prove error delivery for the original image and video bytes
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/media-error.yml'
+      - '.github/dec27/media-error.py'
+      - '.github/dec27/retry.ts'
+permissions:
+  contents: read
+env:
+  SHA: '92108458a99fb395210114a25f3c1951a876e16e'
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+jobs:
+  retry:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: 'Image and video export controls'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: probes
+          sparse-checkout: .github/dec27
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+          path: source
+      - name: Confirm source revision
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git write-tree)" = 0e3da02faee4d22898c14f8b9a58da7afce55292
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Test native error delivery, retry and JSON byte limits
+        working-directory: source
+        run: |
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+          corepack pnpm --filter '@qwen-code/web-shell^...' --workspace-concurrency=2 run build
+          cd packages/web-shell
+          python3 ../../../probes/.github/dec27/media-error.py
+          git diff --exit-code
