@@ -27,20 +27,20 @@ jobs:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
           path: source
-          ref: b5c6c911b3247a695081be0404ce191ced3eb387
+          ref: 92108458a99fb395210114a25f3c1951a876e16e
           fetch-depth: 6
       - name: Verify the tested snapshot
         run: |
           mkdir evidence
-          test "$(git -C source rev-parse HEAD)" = "b5c6c911b3247a695081be0404ce191ced3eb387"
-          test "$(git -C source rev-parse HEAD~2)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
-          test "$(git -C source diff --name-only HEAD~2 HEAD^ | wc -l)" = 3
+          test "$(git -C source rev-parse HEAD)" = "92108458a99fb395210114a25f3c1951a876e16e"
+          test "$(git -C source rev-parse HEAD~3)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source diff --name-only HEAD~3 HEAD~2 | wc -l)" = 3
           test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "8617a7da98fab8a09a085cb92f67508417e4d7c2"
           git -C source diff --exit-code HEAD^2 HEAD -- .github
-          test "$(git -C source rev-parse HEAD^2)" = "bdd656936718b391f94c2b677cd4fc27388b6165"
-          test "$(git -C source write-tree)" = "a9d814c6bf4cd2d94363e9417d4be9835bf41553"
-          git -C source diff --check bdd656936718b391f94c2b677cd4fc27388b6165 HEAD
-          git -C source diff --stat bdd656936718b391f94c2b677cd4fc27388b6165 HEAD
+          test "$(git -C source rev-parse HEAD^2)" = "88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f"
+          test "$(git -C source write-tree)" = "0e3da02faee4d22898c14f8b9a58da7afce55292"
+          git -C source diff --check 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD
+          git -C source diff --stat 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -49,8 +49,8 @@ jobs:
         working-directory: source
         run: |
           echo "TMPDIR=$(mktemp -d /var/tmp/qwen-ci-XXXXXX)" >> "$GITHUB_ENV"
-          node scripts/ts-file-size-ratchet.mjs --base bdd656936718b391f94c2b677cd4fc27388b6165 --head HEAD
-          node scripts/check-folder-shape.mjs --base bdd656936718b391f94c2b677cd4fc27388b6165 --head HEAD
+          node scripts/ts-file-size-ratchet.mjs --base 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f --head HEAD
+          node scripts/check-folder-shape.mjs --base 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f --head HEAD
           node --test .github/scripts/check-test-file-size.test.mjs
       - name: Frozen install and explicit build
         id: install
@@ -65,7 +65,7 @@ jobs:
         run: |
           a=client/components/artifacts
           trap 'git restore --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"' EXIT
-          git restore --source=HEAD~2 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
+          git restore --source=HEAD~3 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
           rc=0
           corepack pnpm exec vitest run "$a/WorkspaceFileDownloadBar.test.tsx" --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before.json" --maxWorkers=1 || rc=$?
           test "$rc" = 1
@@ -112,7 +112,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source
         run: |
-          mapfile -t paths < <(git diff --name-only bdd656936718b391f94c2b677cd4fc27388b6165 HEAD -- '*.ts' '*.tsx' '*.md')
+          mapfile -t paths < <(git diff --name-only 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD -- '*.ts' '*.tsx' '*.md')
           corepack pnpm exec prettier --check "${paths[@]}"
       - name: Check changed TypeScript sources
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -129,4 +129,4 @@ jobs:
         working-directory: source
         run: |
           git diff --exit-code
-          test "$(git write-tree)" = "a9d814c6bf4cd2d94363e9417d4be9835bf41553"
+          test "$(git write-tree)" = "0e3da02faee4d22898c14f8b9a58da7afce55292"
