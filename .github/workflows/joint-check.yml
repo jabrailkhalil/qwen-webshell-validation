@@ -8,21 +8,21 @@ permissions:
 jobs:
   integration:
     if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
-    name: 'Web Shell and CLI on 86ebe1c4'
+    name: 'Web Shell and CLI on 90924f58'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
       QWEN_SKIP_PREPARE: '1'
-      MAIN: 86ebe1c4ddc1717340ee0f0a5d5737f3e67e3835
-      TREE: 15badcd772eda417e0ac78930e0842f39a130878
+      MAIN: 90924f58757168a3fbbd69e2bdff78aa57906b3f
+      TREE: 33e2ca4d4b3e53fd614d8c6d863c1d8a039a5a38
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: QwenLM/qwen-code
           persist-credentials: false
-          ref: 86ebe1c4ddc1717340ee0f0a5d5737f3e67e3835
+          ref: 90924f58757168a3fbbd69e2bdff78aa57906b3f
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -30,23 +30,23 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$MAIN"
-          git fetch --no-tags --depth=1 https://github.com/jabrailkhalil/qwen-code.git 8dfd297209d81ef504db470016446ca9e0df3b60 9b0ea5350cdc6adda01ae6f603885dc5810c0bbf 7f05d09f55b1731f6a42f2855b300800a5298155 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 5b38550910287b6326ab79afbb81c706ef0b07db e6345e8c8b847f449988f82e90337a3119fded23 f50d4153f86e32da9849c74711680fec4b39c4c1
+          git fetch --no-tags --depth=1 https://github.com/jabrailkhalil/qwen-code.git bdd656936718b391f94c2b677cd4fc27388b6165 4f9e50b96f3938062ff81b87ae31be99be878a12 1342d7d5071b70f00d3a2bc379566c72ecd70a02 b5c6c911b3247a695081be0404ce191ced3eb387 e2399434ef515f8a14cff4675d5593fd58b7310b 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 f50d4153f86e32da9849c74711680fec4b39c4c1
           apply_change() {
             local pr=$1 base=$2 head=$3 expected=$4
             echo "Testing #$pr $head against $base"
             git diff --binary --full-index "$base" "$head" | git apply --3way --index -
             test "$(git write-tree)" = "$expected"
           }
-          apply_change 22606 8dfd297209d81ef504db470016446ca9e0df3b60 9b0ea5350cdc6adda01ae6f603885dc5810c0bbf 54b7aca7a24cb285e8643f598699c632e34e1ddc
-          apply_change 22593 8dfd297209d81ef504db470016446ca9e0df3b60 7f05d09f55b1731f6a42f2855b300800a5298155 c1428c8c74b8409dcf93f36b15f62e6e04964328
-          apply_change 12130 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 5b38550910287b6326ab79afbb81c706ef0b07db 9878a17695bc74e3140a522cb1d3a5ba55160efd
-          apply_change 15868 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 e6345e8c8b847f449988f82e90337a3119fded23 2e07e72c555fedf5e1e9fd94a5da8bc4cd423d9f
-          apply_change 17060 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 f50d4153f86e32da9849c74711680fec4b39c4c1 15badcd772eda417e0ac78930e0842f39a130878
+          apply_change 22606 bdd656936718b391f94c2b677cd4fc27388b6165 4f9e50b96f3938062ff81b87ae31be99be878a12 95b38c193e62abdd3c2710859283e82b3f70669e
+          apply_change 22593 bdd656936718b391f94c2b677cd4fc27388b6165 1342d7d5071b70f00d3a2bc379566c72ecd70a02 a7dbe010c27633c92b7fa6b739ce3003ee4cd11e
+          apply_change 12130 bdd656936718b391f94c2b677cd4fc27388b6165 b5c6c911b3247a695081be0404ce191ced3eb387 4461088e4cde2b4700b76d67f3b2a43d1f481652
+          apply_change 15868 bdd656936718b391f94c2b677cd4fc27388b6165 e2399434ef515f8a14cff4675d5593fd58b7310b 5c532811cdb09d2c9983c84c4d114982d7bcfb4a
+          apply_change 17060 962e541ba9d054c1fd8e3ccfb8a6646e812f2e46 f50d4153f86e32da9849c74711680fec4b39c4c1 33e2ca4d4b3e53fd614d8c6d863c1d8a039a5a38
           git diff --cached --check
           git diff --cached --exit-code -- .github
           git diff --cached --stat
           test "$(git write-tree)" = "$TREE"
-          test "$(git diff --cached --name-only | wc -l)" -eq 62
+          test "$(git diff --cached --name-only | wc -l)" -eq 66
           echo "TMPDIR=$(mktemp -d /var/tmp/qwen-ci-XXXXXX)" >> "$GITHUB_ENV"
       - name: Install locked dependencies and build
         id: build
