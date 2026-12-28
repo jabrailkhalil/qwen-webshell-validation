@@ -7,9 +7,9 @@ on:
 permissions:
   contents: read
 env:
-  head: '92108458a99fb395210114a25f3c1951a876e16e'
-  tree: '0e3da02faee4d22898c14f8b9a58da7afce55292'
-  expected: '8617a7da98fab8a09a085cb92f67508417e4d7c2'
+  head: 'ea0aaef057ed5edd2ce9264269bf67092ca8893e'
+  tree: '1fb7425a3c227f926e46a7da87f9c3eeb22b46f4'
+  expected: 'cd54afff3df6364fe36494bd16bc859be1de3d39'
 jobs:
   validate:
     if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
@@ -25,7 +25,7 @@ jobs:
         with:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
-          ref: 92108458a99fb395210114a25f3c1951a876e16e
+          ref: ea0aaef057ed5edd2ce9264269bf67092ca8893e
       - name: Verify the mobile tree against the proposed commit
         working-directory: .
         run: |
@@ -94,7 +94,7 @@ jobs:
         with:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
-          ref: 92108458a99fb395210114a25f3c1951a876e16e
+          ref: ea0aaef057ed5edd2ce9264269bf67092ca8893e
       - name: Verify the mobile tree against the proposed commit
         working-directory: .
         run: |

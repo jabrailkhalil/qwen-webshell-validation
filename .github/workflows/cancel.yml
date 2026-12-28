@@ -1,4 +1,4 @@
-name: Verify Android workspace download confirmation
+name: Android session export, recovery and ZIP acknowledgement
 on:
   push:
     branches: [main]
@@ -27,18 +27,18 @@ jobs:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
           path: source
-          ref: 92108458a99fb395210114a25f3c1951a876e16e
+          ref: ea0aaef057ed5edd2ce9264269bf67092ca8893e
           fetch-depth: 6
       - name: Verify the tested snapshot
         run: |
           mkdir evidence
-          test "$(git -C source rev-parse HEAD)" = "92108458a99fb395210114a25f3c1951a876e16e"
-          test "$(git -C source rev-parse HEAD~3)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
-          test "$(git -C source diff --name-only HEAD~3 HEAD~2 | wc -l)" = 3
-          test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "8617a7da98fab8a09a085cb92f67508417e4d7c2"
-          git -C source diff --exit-code HEAD^2 HEAD -- .github
-          test "$(git -C source rev-parse HEAD^2)" = "88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f"
-          test "$(git -C source write-tree)" = "0e3da02faee4d22898c14f8b9a58da7afce55292"
+          test "$(git -C source rev-parse HEAD)" = "ea0aaef057ed5edd2ce9264269bf67092ca8893e"
+          test "$(git -C source rev-parse HEAD~4)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source diff --name-only HEAD~4 HEAD~3 | wc -l)" = 3
+          test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "cd54afff3df6364fe36494bd16bc859be1de3d39"
+          git -C source diff --exit-code HEAD^^2 HEAD -- .github
+          test "$(git -C source rev-parse HEAD^^2)" = "88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f"
+          test "$(git -C source write-tree)" = "1fb7425a3c227f926e46a7da87f9c3eeb22b46f4"
           git -C source diff --check 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD
           git -C source diff --stat 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -60,12 +60,31 @@ jobs:
           free -h
           df -h .
           QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Reproduce both exports on the prior Web Shell
+        working-directory: source/packages/web-shell
+        run: |
+          a=client/components/TranscriptTooLargeNotice
+          b=client/components/dialogs/PortableSessionDialog
+          test "$(git rev-parse HEAD^)" = "92108458a99fb395210114a25f3c1951a876e16e"
+          trap 'git restore --worktree -- "$a.tsx" "$b.tsx"' EXIT
+          git restore --source=92108458a99fb395210114a25f3c1951a876e16e --worktree -- "$a.tsx" "$b.tsx"
+          rc=0
+          corepack pnpm exec vitest run "$a.test.tsx" "$b.test.tsx" --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before-exports.json" --maxWorkers=1 || rc=$?
+          test "$rc" = 1
+          jq -e '.numFailedTests == 2 and .numPassedTests > 5 and ([.testResults[].assertionResults[] | select(.status=="failed") | .title] | sort) == ["confirms a portable ZIP only after Android saves it","sends the recovery HTML to Android and surfaces a failed save"]' "$GITHUB_WORKSPACE/evidence/before-exports.json"
+      - name: Inspect both session exports on the candidate
+        if: "!cancelled() && steps.install.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          git diff --exit-code
+          corepack pnpm exec vitest run TranscriptTooLargeNotice.test.tsx PortableSessionDialog.test.tsx --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/exports.json"
+          jq -e '.numFailedTests == 0 and ([.testResults[].assertionResults[] | select(.status=="passed" and (.title|contains("Android")))] | length >= 2)' "$GITHUB_WORKSPACE/evidence/exports.json"
       - name: Cancel and retry with the previous component and utility
         working-directory: source/packages/web-shell
         run: |
           a=client/components/artifacts
           trap 'git restore --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"' EXIT
-          git restore --source=HEAD~3 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
+          git restore --source=HEAD~4 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
           rc=0
           corepack pnpm exec vitest run "$a/WorkspaceFileDownloadBar.test.tsx" --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before.json" --maxWorkers=1 || rc=$?
           test "$rc" = 1
@@ -95,7 +114,7 @@ jobs:
         working-directory: source/packages/web-shell
         run: |
           git diff --exit-code
-          mapfile -t cases < <(git diff HEAD^2 HEAD --name-only --relative -- '*.test.ts' '*.test.tsx')
+          mapfile -t cases < <(git diff HEAD^^2 HEAD --name-only --relative -- '*.test.ts' '*.test.tsx')
           test "${#cases[@]}" -ge 8
           corepack pnpm exec vitest run "${cases[@]}" WebShellSidebar.workspace-removal SessionOverviewPanel WorkflowExecutionView --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/tests.json"
           jq -e '[.testResults[] | select(.name | endswith("/utils/saveBlob.test.ts")) | .assertionResults[] | select(.status=="passed")] | length == 25' "$GITHUB_WORKSPACE/evidence/tests.json"
@@ -118,8 +137,8 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source
         run: |
-          git diff -z --name-only HEAD^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
-          git diff -z --name-only HEAD^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
+          git diff -z --name-only HEAD^^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only HEAD^^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
       - name: Web Shell typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source/packages/web-shell
@@ -129,4 +148,4 @@ jobs:
         working-directory: source
         run: |
           git diff --exit-code
-          test "$(git write-tree)" = "0e3da02faee4d22898c14f8b9a58da7afce55292"
+          test "$(git write-tree)" = "1fb7425a3c227f926e46a7da87f9c3eeb22b46f4"
