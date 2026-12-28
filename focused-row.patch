@@ -1,5 +1,5 @@
 diff --git a/packages/web-shell/client/components/ChatEditor.test.tsx b/packages/web-shell/client/components/ChatEditor.test.tsx
-index 21f5bceb3f..2512ea7551 100644
+index 21f5bceb3f..c6e7230bc7 100644
 --- a/packages/web-shell/client/components/ChatEditor.test.tsx
 +++ b/packages/web-shell/client/components/ChatEditor.test.tsx
 @@ -531,6 +531,7 @@ interface ChatEditorRenderProps
@@ -28,7 +28,7 @@ index 21f5bceb3f..2512ea7551 100644
        const headerBelowRow = container.querySelector(
          '[data-web-shell-composer-context-row]',
        )!;
-@@ -8394,6 +8396,25 @@ describe('ChatEditor mobile composer actions', () => {
+@@ -8394,6 +8396,29 @@ describe('ChatEditor mobile composer actions', () => {
        expect(
          headerBelowRow.querySelector('[data-web-shell-git-branch]'),
        ).not.toBeNull();
@@ -42,9 +42,13 @@ index 21f5bceb3f..2512ea7551 100644
 +      act(() => editor.focus());
 +      expect(document.activeElement).toBe(editor);
 +      expect(
-+        headerBelowRow.querySelector('[data-web-shell-git-branch]')?.isConnected,
++        headerBelowRow.querySelector('[data-web-shell-git-branch]')
++          ?.isConnected,
 +      ).toBe(true);
-+      rerenderChatEditor(container, { ...headerProps, activeContextMenu: null });
++      rerenderChatEditor(container, {
++        ...headerProps,
++        activeContextMenu: null,
++      });
 +      expect(document.activeElement).toBe(editor);
 +      expect(
 +        container.querySelector('[data-web-shell-composer-context-row]'),

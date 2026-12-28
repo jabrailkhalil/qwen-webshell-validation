@@ -1,4 +1,4 @@
-name: Web Shell mobile regressions
+name: Focused composer row
 on:
   push:
     branches: [main]
@@ -12,10 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - topic: notifications
-            sha: aaa09c3297925916fd9e8c7c81f33f7493be4b61
-          - topic: pixel
-            sha: e048b645366fc22266cebcbc6f6b4caa0774dc89
           - topic: context
             sha: 9d3da31b53a93a629bbabcf0d3e88518e7951551
     name: ${{ matrix.topic }}
@@ -46,18 +42,6 @@ jobs:
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
           corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
-      - name: Compare notification help against the E2E expectations
-        if: matrix.topic == 'notifications'
-        run: python3 notification-check.py
-      - name: Compare dismissal paths in Chromium
-        if: matrix.topic == 'pixel'
-        run: |
-          python3 pixel-check.py
-          cd source
-          node node_modules/playwright/cli.js install --with-deps chromium
-          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
-          cd packages/web-shell
-          node ../../node_modules/playwright/cli.js test pixel-check.mobile.spec.ts --project=mobile-chromium --workers=1 --retries=0 --reporter=list
       - name: Verify the original and extended test with the exception removed
         if: matrix.topic == 'context'
         run: python3 context-check.py
