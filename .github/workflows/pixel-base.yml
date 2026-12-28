@@ -1,0 +1,75 @@
+name: Android mention control on the merge base
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pixel-base.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - topic: baseline
+            sha: 1bd37e814979c88171636a5658a4bc633604f528
+    name: ${{ matrix.topic }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: QwenLM/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Build exact revision
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: QwenLM/qwen-code
+          path: candidate
+          ref: e048b645366fc22266cebcbc6f6b4caa0774dc89
+          persist-credentials: false
+          sparse-checkout: packages/web-shell/client/e2e
+      - name: Verify the original Android behavior
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          from importlib import util
+          spec=util.spec_from_file_location('pixel','pixel-check.py')
+          pixel=util.module_from_spec(spec)
+          spec.loader.exec_module(pixel)
+          folder=Path("packages/web-shell/client/e2e")
+          data=(Path('candidate')/folder/'web-shell.ios-keyboard-layout.mobile.spec.ts').read_bytes()
+          assert hashlib.sha1(b'blob %d\0'%len(data)+data).hexdigest()==pixel.SPEC_BLOB
+          body=pixel.build_spec(data.decode())
+          # The old blur handler leaves the menu open. The button closes it on both revisions.
+          check="await expect(panel).toHaveCount(0);"
+          assert body.count(check)==1
+          body=body.replace(check,"if (mode === 'element.blur') { await expect(panel).toBeVisible(); } else { "+check+" }")
+          (Path("source")/folder/'pixel-check.mobile.spec.ts').write_text(body)
+          PY
+          cd source
+          node node_modules/playwright/cli.js install --with-deps chromium
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
+          cd packages/web-shell
+          node ../../node_modules/playwright/cli.js test pixel-check.mobile.spec.ts --project=mobile-chromium --workers=1 --retries=0 --reporter=list
