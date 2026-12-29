@@ -66,10 +66,19 @@ jobs:
           check="await expect(panel).toHaveCount(0);"
           assert body.count(check)==1
           body=body.replace(check,"if (mode === 'element.blur') { await expect(panel).toBeVisible(); } else { "+check+" }")
+          anchor='await insertAt.tap();'
+          assert body.count(anchor)==2
+          start, end=body.rsplit(anchor,1)
+          body=start+anchor+'''
+              const read = () => textarea.evaluate(t => ({ draft: t.value, focused: t === document.activeElement }));
+              console.log('after second tap', mode, JSON.stringify(await read()));
+              await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+              console.log('after two frames', mode, JSON.stringify(await read()));
+          '''+end
           (Path("source")/folder/'pixel-check.mobile.spec.ts').write_text(body)
           PY
           cd source
           node node_modules/playwright/cli.js install --with-deps chromium
           if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
           cd packages/web-shell
-          node ../../node_modules/playwright/cli.js test pixel-check.mobile.spec.ts --project=mobile-chromium --workers=1 --retries=0 --reporter=list
+          node ../../node_modules/playwright/cli.js test pixel-check.mobile.spec.ts --project=mobile-chromium --workers=1 --retries=0 --reporter=list -g 'element.blur'
