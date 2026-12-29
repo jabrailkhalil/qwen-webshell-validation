@@ -4,7 +4,6 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/phone-r7.yml'
-      - 'probes/phone-r7.patch'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,20 +16,15 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 24934b8d4292f80babf3b344bfea43428a550c11
+      SHA: 9035e8b88ceb75d33c1388e5a3d63b7dc2bfb391
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          path: probes
-          sparse-checkout: probes
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: jabrailkhalil/qwen-code
           ref: ${{ env.SHA }}
           path: source
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 15
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -38,6 +32,10 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "77d276f9966ff43ea167a9375a415699b0c86efc"
+          test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
+          git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
+          git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build Web Shell with its dependencies
@@ -46,16 +44,174 @@ jobs:
         run: |
           corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
           test -s packages/web-shell/dist/index.html
-      - name: Capture the landscape regression on Chromium preview
+      - name: Check the PR files
+        working-directory: source
+        run: |
+          git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint --max-warnings=0
+      - name: Test the picker, remote workers and the dialog
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: npm run test -- --maxWorkers=2 client/components/dialogs/AddWorkspaceDialog client/components/dialogs/DialogShell.test.tsx
+      - name: Install Chromium and WebKit
+        working-directory: source
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium webkit
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium webkit; fi
+      - name: Set up iPhone emulation
+        working-directory: source/packages/web-shell
+        run: |
+          cat > playwright.phone-check.config.ts <<'EOF'
+          import { defineConfig, devices } from '@playwright/test';
+          import config from './playwright.config';
+          export default defineConfig({
+            ...config,
+            projects: [{ name: 'iphone', use: { ...devices['iPhone 13'] } }],
+          });
+          EOF
+      - name: Chromium production
+        if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
         env:
           WEB_SHELL_E2E_USE_PREVIEW: '1'
         run: |
-          node ../../node_modules/playwright/cli.js install --with-deps chromium
-          if test -f ../../node_modules/@playwright/test/node_modules/playwright/cli.js; then node ../../node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
-          cd ../..
-          git apply --check "$GITHUB_WORKSPACE/probes/probes/phone-r7.patch"
-          git apply "$GITHUB_WORKSPACE/probes/probes/phone-r7.patch"
-          cd packages/web-shell
-          grep 'keeps the path and child' client/e2e/web-shell.remote-workspace-add.spec.ts
-          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser|first desktop key'
+          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts
+      - name: Chromium Strict Mode
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts
+      - name: WebKit production
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'      - name: Record browser evidence before and after the picker fix
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          set -eu
+          out="$GITHUB_WORKSPACE/shots"
+          mkdir -p "$out"
+          dialog=client/components/dialogs
+          f=client/e2e/web-shell.pick-evidence.spec.ts
+          sed '/^test(/,$d' client/e2e/web-shell.remote-workspace-add.spec.ts > "$f"
+          cat >>"$f" <<'EOF'
+          test('desktop first key', async ({page},testInfo) => {
+            const scenario = hostScenario(LOCAL_CWD, {'/srv/': ['local-checkout']});
+            scenario.capabilities.features = [...workspaceFeatures,'native_directory_picker','git_workspace_clone'];
+            await installHost(page,scenario,testInfo);
+            await gotoSourceShell(page);
+            await openFolderBrowser(page);
+            const dialog=addWorkspaceDialog(page);
+            const path=dialog.getByRole('combobox',{name:'Directory path'});
+            await expect(dialog.getByRole('button',{name:/Browse/})).toBeVisible();
+            await expect(path).toHaveValue('/srv/');
+            console.log('Initial focus:', await page.evaluate(()=>document.activeElement?.outerHTML.slice(0,200)));
+            await page.keyboard.press('x');
+            if(process.env.STAGE==='after') await expect(path).toHaveValue('/srv/x');
+            console.log('After x:', await path.inputValue());
+            await page.screenshot({path:process.env.GITHUB_WORKSPACE+'/shots/'+process.env.STAGE+'-desktop.png',animations:'disabled'});
+          });
+          test.describe('phone',()=>{
+            test.use({hasTouch:true,viewport:{width:393,height:852}});
+            test('landscape navigation',async ({page},testInfo) => {
+              const folders=Array.from({ length: 8 },(_,i)=>'project-'+i);
+              const scenario=hostScenario(LOCAL_CWD,{'/srv/':folders, '/srv/project-7/':['item']});
+              scenario.capabilities.features = [...workspaceFeatures,'native_directory_picker','git_workspace_clone'];
+              await installHost(page,scenario,testInfo);
+              await page.emulateMedia({colorScheme:'dark'});
+              await gotoSourceShell(page);
+              await page.getByRole('button',{name:'Toggle menu'}).tap();
+              await page.getByRole('button',{name:'Add workspace',exact:true}).tap();
+              const dialog=addWorkspaceDialog(page);
+              const path=dialog.getByRole('combobox',{name:'Directory path'});
+              const options=dialog.getByRole('option');
+              await expect(options).toHaveCount(8);
+              console.log('Initial focus:',await page.evaluate(()=>document.activeElement?.outerHTML.slice(0,200)));
+              await path.tap();
+              await page.setViewportSize({width:852,height:393});
+              await expect(path).toBeInViewport({ratio:1});
+              await page.keyboard.press('ArrowUp');
+              await expect(options.last()).toHaveAttribute('aria-selected','true');
+              await page.keyboard.press('Enter');
+              await expect(options).toHaveCount(1);
+              await expect(options).toHaveText('item/');
+              if(process.env.STAGE==='after'){
+                await expect(path).toBeInViewport({ratio:1});
+                await expect(options).toBeInViewport({ratio:1});
+              }
+              console.log('Rects:',await path.boundingBox(),await options.boundingBox());
+              await page.screenshot({path:process.env.GITHUB_WORKSPACE+'/shots/'+process.env.STAGE+'-landscape.png',animations:'disabled'});
+            });
+          });
+          EOF
+          save="$RUNNER_TEMP/new"
+          mkdir "$save"
+          cp "$dialog"/{AddWorkspaceDialog,DialogShell}.tsx "$save/"
+          trap 'cp "$save"/*.tsx "$dialog"/' EXIT
+          for stage in before after; do
+            for name in AddWorkspaceDialog DialogShell; do
+              if [ "$stage" = before ]; then
+                git show "24934b8d4292f80babf3b344bfea43428a550c11:packages/web-shell/$dialog/$name.tsx" > "$dialog/$name.tsx"
+              else
+                cp "$save/$name.tsx" "$dialog/$name.tsx"
+              fi
+            done
+            STAGE="$stage" npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.pick-evidence.spec.ts
+          done
+          test "$(find "$out" -name '*.png' | wc -l)" = 4
+          git diff --exit-code
+      - name: Collect browser evidence
+        if: "!cancelled()"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: folder-r7
+          path: shots/*.png
+          retention-days: 14
+          if-no-files-found: error
+
+  bundle:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: 9035e8b88ceb75d33c1388e5a3d63b7dc2bfb391
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm tree and install pinned dependencies
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "77d276f9966ff43ea167a9375a415699b0c86efc"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Build, bundle and smoke test the CLI
+        working-directory: source
+        run: |
+          echo "TMPDIR=$(mktemp -d /var/tmp/qwen-focus-XXXXXX)" >> "$GITHUB_ENV"
+          export npm_config_workspace_concurrency=1
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+      - name: Run type checks and verify the tree
+        working-directory: source
+        run: |
+          export npm_config_workspace_concurrency=1
+          npm run typecheck
+          git diff --exit-code
