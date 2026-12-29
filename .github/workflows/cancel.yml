@@ -28,13 +28,13 @@ jobs:
           persist-credentials: false
           path: source
           ref: 881044f04a53c82dcd283750407620843047f6f5
-          fetch-depth: 7
+          fetch-depth: 8
       - name: Verify the tested snapshot
         run: |
           mkdir evidence
           test "$(git -C source rev-parse HEAD)" = "881044f04a53c82dcd283750407620843047f6f5"
-          test "$(git -C source rev-parse HEAD~5)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
-          test "$(git -C source diff --name-only HEAD~5 HEAD~4 | wc -l)" = 3
+          test "$(git -C source rev-parse HEAD~6)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source diff --name-only HEAD~6 HEAD~5 | wc -l)" = 3
           test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "cd54afff3df6364fe36494bd16bc859be1de3d39"
           git -C source diff --exit-code HEAD^2 HEAD -- .github
           test "$(git -C source rev-parse HEAD^2)" = "8a9ceee1e605d1a0401433cfde86b2ed62106d73"
@@ -74,7 +74,7 @@ jobs:
         run: |
           a=client/components/TranscriptTooLargeNotice
           b=client/components/dialogs/PortableSessionDialog
-          test "$(git rev-parse HEAD~2)" = "92108458a99fb395210114a25f3c1951a876e16e"
+          test "$(git rev-parse HEAD~3)" = "92108458a99fb395210114a25f3c1951a876e16e"
           trap 'git restore --worktree -- "$a.tsx" "$b.tsx"' EXIT
           git restore --source=92108458a99fb395210114a25f3c1951a876e16e --worktree -- "$a.tsx" "$b.tsx"
           # A browser download revokes the Blob URL one second later. Run the
@@ -104,7 +104,7 @@ jobs:
         run: |
           a=client/components/artifacts
           trap 'git restore --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"' EXIT
-          git restore --source=HEAD~5 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
+          git restore --source=HEAD~6 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
           rc=0
           corepack pnpm exec vitest run "$a/WorkspaceFileDownloadBar.test.tsx" --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before.json" --maxWorkers=1 || rc=$?
           test "$rc" = 1
