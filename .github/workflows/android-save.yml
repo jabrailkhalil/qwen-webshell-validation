@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 env:
-  head: 'ea0aaef057ed5edd2ce9264269bf67092ca8893e'
-  tree: '1fb7425a3c227f926e46a7da87f9c3eeb22b46f4'
+  head: '2b5fe2114064c19cefd67efa9e5fe3ee79508cad'
+  tree: 'fad37b804dfdaa5890c023ae3daf3f3d68c9c1d3'
   expected: 'cd54afff3df6364fe36494bd16bc859be1de3d39'
 jobs:
   validate:
@@ -25,7 +25,7 @@ jobs:
         with:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
-          ref: ea0aaef057ed5edd2ce9264269bf67092ca8893e
+          ref: 2b5fe2114064c19cefd67efa9e5fe3ee79508cad
       - name: Verify the mobile tree against the proposed commit
         working-directory: .
         run: |
@@ -94,7 +94,7 @@ jobs:
         with:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
-          ref: ea0aaef057ed5edd2ce9264269bf67092ca8893e
+          ref: 2b5fe2114064c19cefd67efa9e5fe3ee79508cad
       - name: Verify the mobile tree against the proposed commit
         working-directory: .
         run: |

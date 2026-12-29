@@ -1,4 +1,4 @@
-name: Android session export, recovery and ZIP acknowledgement
+name: Android exports and provider-backed previews after main
 on:
   push:
     branches: [main]
@@ -27,20 +27,20 @@ jobs:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
           path: source
-          ref: ea0aaef057ed5edd2ce9264269bf67092ca8893e
-          fetch-depth: 6
+          ref: 2b5fe2114064c19cefd67efa9e5fe3ee79508cad
+          fetch-depth: 7
       - name: Verify the tested snapshot
         run: |
           mkdir evidence
-          test "$(git -C source rev-parse HEAD)" = "ea0aaef057ed5edd2ce9264269bf67092ca8893e"
-          test "$(git -C source rev-parse HEAD~4)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
-          test "$(git -C source diff --name-only HEAD~4 HEAD~3 | wc -l)" = 3
+          test "$(git -C source rev-parse HEAD)" = "2b5fe2114064c19cefd67efa9e5fe3ee79508cad"
+          test "$(git -C source rev-parse HEAD~5)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
+          test "$(git -C source diff --name-only HEAD~5 HEAD~4 | wc -l)" = 3
           test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "cd54afff3df6364fe36494bd16bc859be1de3d39"
-          git -C source diff --exit-code HEAD^^2 HEAD -- .github
-          test "$(git -C source rev-parse HEAD^^2)" = "88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f"
-          test "$(git -C source write-tree)" = "1fb7425a3c227f926e46a7da87f9c3eeb22b46f4"
-          git -C source diff --check 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD
-          git -C source diff --stat 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD
+          git -C source diff --exit-code HEAD^2 HEAD -- .github
+          test "$(git -C source rev-parse HEAD^2)" = "ed0192e84986506f0b28e345e8df6498aca8464c"
+          test "$(git -C source write-tree)" = "fad37b804dfdaa5890c023ae3daf3f3d68c9c1d3"
+          git -C source diff --check ed0192e84986506f0b28e345e8df6498aca8464c HEAD
+          git -C source diff --stat ed0192e84986506f0b28e345e8df6498aca8464c HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -49,8 +49,8 @@ jobs:
         working-directory: source
         run: |
           echo "TMPDIR=$(mktemp -d /var/tmp/qwen-ci-XXXXXX)" >> "$GITHUB_ENV"
-          node scripts/ts-file-size-ratchet.mjs --base 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f --head HEAD
-          node scripts/check-folder-shape.mjs --base 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f --head HEAD
+          node scripts/ts-file-size-ratchet.mjs --base ed0192e84986506f0b28e345e8df6498aca8464c --head HEAD
+          node scripts/check-folder-shape.mjs --base ed0192e84986506f0b28e345e8df6498aca8464c --head HEAD
           node --test .github/scripts/check-test-file-size.test.mjs
       - name: Frozen install and explicit build
         id: install
@@ -74,7 +74,7 @@ jobs:
         run: |
           a=client/components/TranscriptTooLargeNotice
           b=client/components/dialogs/PortableSessionDialog
-          test "$(git rev-parse HEAD^)" = "92108458a99fb395210114a25f3c1951a876e16e"
+          test "$(git rev-parse HEAD~2)" = "92108458a99fb395210114a25f3c1951a876e16e"
           trap 'git restore --worktree -- "$a.tsx" "$b.tsx"' EXIT
           git restore --source=92108458a99fb395210114a25f3c1951a876e16e --worktree -- "$a.tsx" "$b.tsx"
           # A browser download revokes the Blob URL one second later. Run the
@@ -104,7 +104,7 @@ jobs:
         run: |
           a=client/components/artifacts
           trap 'git restore --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"' EXIT
-          git restore --source=HEAD~4 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
+          git restore --source=HEAD~5 --worktree -- "$a/WorkspaceFileDownloadBar.tsx" "$a/artifactUtils.ts"
           rc=0
           corepack pnpm exec vitest run "$a/WorkspaceFileDownloadBar.test.tsx" --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/before.json" --maxWorkers=1 || rc=$?
           test "$rc" = 1
@@ -125,9 +125,9 @@ jobs:
         working-directory: source/packages/web-shell
         run: |
           git diff --exit-code
-          mapfile -t cases < <(git diff HEAD^^2 HEAD --name-only --relative -- '*.test.ts' '*.test.tsx')
+          mapfile -t cases < <(git diff HEAD^2 HEAD --name-only --relative -- '*.test.ts' '*.test.tsx')
           test "${#cases[@]}" -ge 8
-          corepack pnpm exec vitest run "${cases[@]}" WebShellSidebar.workspace-removal SessionOverviewPanel WorkflowExecutionView --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/tests.json"
+          corepack pnpm exec vitest run "${cases[@]}" WebShellSidebar.workspace-removal SessionOverviewPanel WorkflowExecutionView ProviderArtifactPreview.test.tsx --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$GITHUB_WORKSPACE/evidence/tests.json"
           jq -e '[.testResults[] | select(.name | endswith("/utils/saveBlob.test.ts")) | .assertionResults[] | select(.status=="passed")] | length == 25' "$GITHUB_WORKSPACE/evidence/tests.json"
           jq -e '.numFailedTests == 0 and ([.testResults[] | select(.name | contains("MediaArtifactPreview.download.dom.test.tsx")) | .assertionResults[] | select(.status=="passed")] | length == 4)' "$GITHUB_WORKSPACE/evidence/tests.json"
       - name: Web Shell managed-host build
@@ -142,14 +142,14 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source
         run: |
-          mapfile -t paths < <(git diff --name-only 88593b87b5c29cf21841d3a3d0b23dbf35fa8c3f HEAD -- '*.ts' '*.tsx' '*.md')
+          mapfile -t paths < <(git diff --name-only ed0192e84986506f0b28e345e8df6498aca8464c HEAD -- '*.ts' '*.tsx' '*.md')
           corepack pnpm exec prettier --check "${paths[@]}"
       - name: Check changed TypeScript sources
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source
         run: |
-          git diff -z --name-only HEAD^^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
-          git diff -z --name-only HEAD^^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
+          git diff -z --name-only HEAD^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only HEAD^2 HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
       - name: Web Shell typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source/packages/web-shell
@@ -159,4 +159,4 @@ jobs:
         working-directory: source
         run: |
           git diff --exit-code
-          test "$(git write-tree)" = "1fb7425a3c227f926e46a7da87f9c3eeb22b46f4"
+          test "$(git write-tree)" = "fad37b804dfdaa5890c023ae3daf3f3d68c9c1d3"
