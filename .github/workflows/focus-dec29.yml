@@ -1,0 +1,61 @@
+name: Reproduce focus loss on first Browse
+on:
+  push:
+    branches: ['verify/focus-dec29']
+permissions:
+  contents: read
+jobs:
+  focus:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ce87bd978d05421824d8307b63be32e844541117
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm tree and install pinned dependencies
+        id: deps
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "4f811e4e2e54a5d874d08f665d143826e1aecfb0"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Exercise browser host handoff in Chromium
+        working-directory: source/packages/web-shell
+        run: |
+          corepack pnpm --filter '@qwen-code/web-shell^...' --workspace-concurrency=2 run build
+          node ../../node_modules/playwright/cli.js install --with-deps chromium
+          if test -f ../../node_modules/@playwright/test/node_modules/playwright/cli.js; then node ../../node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
+          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.host-directory-picker.spec.ts --grep 'allows real interaction|parks focus'
+      - name: Existing host picker test without launcher
+        if: "!cancelled() && steps.deps.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: npm run test -- --maxWorkers=1 client/components/dialogs/AddWorkspaceDialog.test.tsx -t 'leaves focus with a host picker'
+      - name: Host picker with persistent focused launcher
+        if: "!cancelled() && steps.deps.outcome == 'success'"
+        working-directory: source
+        run: |
+          git apply ../focus.patch
+          git diff --check
+          git diff --exit-code -- ':!packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx'
+          cd packages/web-shell
+          npm run test -- --maxWorkers=1 client/components/dialogs/AddWorkspaceDialog.test.tsx -t 'leaves focus with a host picker'
+      - name: Check regression test formatting
+        if: "!cancelled() && steps.deps.outcome == 'success'"
+        working-directory: source
+        run: node_modules/.bin/prettier --check packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx

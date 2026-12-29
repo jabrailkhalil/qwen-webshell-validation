@@ -1,0 +1,34 @@
+diff --git a/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx b/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx
+index 06b25a779..e0511442b 100644
+--- a/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx
++++ b/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx
+@@ -598,7 +598,9 @@ describe('AddWorkspaceDialog', () => {
+       },
+     );
+ 
+-    it('leaves focus with a host picker that claims it during the handoff', async () => {
++    it('leaves focus with a host picker that claims it during the handoff', async ({
++      onTestFinished,
++    }) => {
+       const pending = deferredPick();
+       const onClose = vi.fn();
+       function HostPicker() {
+@@ -607,6 +609,7 @@ describe('AddWorkspaceDialog', () => {
+           <>
+             {open && <input id="host-picker-focus" autoFocus />}
+             <AddWorkspaceDialog
++              browseDirectories
+               onClose={onClose}
+               onAdd={vi.fn()}
+               pickerUsesHostUi
+@@ -618,6 +621,10 @@ describe('AddWorkspaceDialog', () => {
+           </>
+         );
+       }
++      const trigger = document.body.appendChild(document.createElement('button'));
++      trigger.textContent = 'Add workspace';
++      onTestFinished(() => trigger.remove());
++      trigger.focus();
+       mount(<HostPicker />);
+ 
+       await act(async () => browseButton().click());
