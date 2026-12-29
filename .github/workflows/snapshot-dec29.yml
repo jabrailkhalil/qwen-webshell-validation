@@ -1,0 +1,48 @@
+name: Snapshot reporter regression
+on:
+  push:
+    branches: [verify/snapshot-dec29]
+permissions:
+  contents: read
+env:
+  CI: '1'
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+  SOURCE: c8165acc9d2c637a75fde3e6734021994eeceb0a
+  TREE: c01d6efafbeb905ba9d2ff36dfbc236e00f166ce
+jobs:
+  reproduce:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: suite
+          sparse-checkout: probes
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          path: qwen
+          persist-credentials: false
+          ref: ${{ env.SOURCE }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Apply only the two regression cases
+        working-directory: qwen
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          git apply ../suite/probes/snapshot-dec29.patch
+          git diff --check
+          test "$(git diff --name-only)" = packages/cli/src/commands/review/test-efficacy.reporter.test.ts
+          git diff
+      - name: Prepare workspace dependencies
+        working-directory: qwen
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Run real Vitest reporter and verdict tests
+        working-directory: qwen/packages/cli
+        run: npm run test -- --maxWorkers=1 --reporter=verbose src/commands/review/test-efficacy.reporter.test.ts
