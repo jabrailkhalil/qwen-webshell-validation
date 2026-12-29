@@ -1,0 +1,60 @@
+name: Verify keyboard focus and folder visibility
+on:
+  push:
+    branches: [checks/dec29-phone-base]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ['b7e4cd3749e4ef48b71b279b337850f512fabf3b', 'ce87bd978d05421824d8307b63be32e844541117']
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 15
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm source and install
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Build Web Shell with its dependencies
+        id: build
+        working-directory: source
+        run: |
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+          test -s packages/web-shell/dist/index.html
+      - name: Install Chromium
+        working-directory: source
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
+      - name: Chromium production
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts web-shell.host-directory-picker.spec.ts
+      - name: Chromium Strict Mode
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        run: |
+          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts web-shell.host-directory-picker.spec.ts
