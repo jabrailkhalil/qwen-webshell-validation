@@ -16,7 +16,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 405647d6622d73587861c529571e812686b749c1
+      SHA: fb535e8566d4ce3b71e99ffd2d7422540416788d
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -32,7 +32,7 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "8490edf9c90c8e86dcc774265f3cc4bf2503dcee"
+          test "$(git rev-parse HEAD^{tree})" = "aca336d4ac6763ed05f797e0a362c68794315e78"
           test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
           git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
           git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
@@ -170,7 +170,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 405647d6622d73587861c529571e812686b749c1
+      SHA: fb535e8566d4ce3b71e99ffd2d7422540416788d
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -186,7 +186,7 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "8490edf9c90c8e86dcc774265f3cc4bf2503dcee"
+          test "$(git rev-parse HEAD^{tree})" = "aca336d4ac6763ed05f797e0a362c68794315e78"
           test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
           git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
           git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
@@ -229,7 +229,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 405647d6622d73587861c529571e812686b749c1
+      SHA: fb535e8566d4ce3b71e99ffd2d7422540416788d
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -245,7 +245,7 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "8490edf9c90c8e86dcc774265f3cc4bf2503dcee"
+          test "$(git rev-parse HEAD^{tree})" = "aca336d4ac6763ed05f797e0a362c68794315e78"
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build, bundle and smoke test the CLI
