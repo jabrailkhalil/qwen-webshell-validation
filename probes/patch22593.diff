@@ -1,0 +1,78 @@
+diff --git a/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx b/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx
+index 06b25a779dd8ff3ff04c6b4668d7a75cea2395eb..2eae12f9051515eea47f29e63793ce984d54d738 100644
+--- a/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx
++++ b/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.test.tsx
+@@ -598,7 +598,7 @@ describe('AddWorkspaceDialog', () => {
+       },
+     );
+ 
+-    it('leaves focus with a host picker that claims it during the handoff', async () => {
++    it('leaves focus with a host picker', async ({ onTestFinished }) => {
+       const pending = deferredPick();
+       const onClose = vi.fn();
+       function HostPicker() {
+@@ -607,6 +607,7 @@ describe('AddWorkspaceDialog', () => {
+           <>
+             {open && <input id="host-picker-focus" autoFocus />}
+             <AddWorkspaceDialog
++              browseDirectories
+               onClose={onClose}
+               onAdd={vi.fn()}
+               pickerUsesHostUi
+@@ -618,6 +619,11 @@ describe('AddWorkspaceDialog', () => {
+           </>
+         );
+       }
++      const trigger = document.createElement('button');
++      document.body.appendChild(trigger);
++      trigger.textContent = 'Add workspace';
++      onTestFinished(() => trigger.remove());
++      trigger.focus();
+       mount(<HostPicker />);
+ 
+       await act(async () => browseButton().click());
+diff --git a/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.tsx b/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.tsx
+index 9c97278ed5c00773865f46ebc870302a2dd4e7f3..f94f3b10992ebdd6a4a4097e51ac95c0c58ecc3d 100644
+--- a/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.tsx
++++ b/packages/web-shell/client/components/dialogs/AddWorkspaceDialog.tsx
+@@ -545,7 +545,8 @@ export function AddWorkspaceDialog({
+     setGitSuggestOpen(false);
+     ++gitSuggestSeqRef.current;
+     suppressNextFetchOpenRef.current = source === 'directory';
+-    // During Strict Mode mount replay, Browse is not a return target yet.
++    // Keep DialogShell's restore ref stable. Attach it only after Browse
++    // so Strict Mode's initial cleanup cannot focus the button.
+     setRestoreBrowseFocus(true);
+     setBrowsing(true);
+     setError(null);
+@@ -1103,7 +1104,7 @@ export function AddWorkspaceDialog({
+       }
+       dismissible={!submitting}
+       modal={!(pickerUsesHostUi && browsing)}
+-      modalRestoreFocusRef={restoreBrowseFocus ? browseButtonRef : undefined}
++      modalRestoreFocusRef={browseButtonRef}
+       aria-busy={browsing || undefined}
+       onClose={handleClose}
+     >
+@@ -1413,7 +1414,9 @@ export function AddWorkspaceDialog({
+                             )}
+                           {onPick && (
+                             <Button
+-                              ref={browseButtonRef}
++                              ref={
++                                restoreBrowseFocus ? browseButtonRef : undefined
++                              }
+                               type="button"
+                               variant="outline"
+                               className={touchButtonClass}
+@@ -1674,7 +1677,9 @@ export function AddWorkspaceDialog({
+                           </div>
+                           {onPick && (
+                             <Button
+-                              ref={browseButtonRef}
++                              ref={
++                                restoreBrowseFocus ? browseButtonRef : undefined
++                              }
+                               type="button"
+                               variant="outline"
+                               className={touchButtonClass}
