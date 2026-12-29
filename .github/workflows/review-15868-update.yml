@@ -1,0 +1,98 @@
+name: Check Vitest snapshot verdicts and control semantics
+on:
+  push:
+    branches: [checks/dec29-15868]
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+  QWEN_SKIP_PREPARE: '1'
+  SOURCE: c8165acc9d2c637a75fde3e6734021994eeceb0a
+  TREE: f871d3058f3d7c5176a676e7d30d843d4b7504e3
+  BASE: 8a9ceee1e605d1a0401433cfde86b2ed62106d73
+  PREVIOUS: 63b9bbd08f1a57a8f489b4e2a37f9533b639cdb0
+jobs:
+  probes:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    name: '#15868 / ${{ matrix.stage }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [tests, vitest3, vitest4, checks]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: suite
+          sparse-checkout: probes
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          path: qwen
+          persist-credentials: false
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm source, ancestry and test scope
+        working-directory: qwen
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          git apply --index ../suite/probes/patch15868.diff
+          git -c user.name=validation -c user.email=validation@localhost commit -m candidate
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          git merge-base --is-ancestor "$PREVIOUS" HEAD
+          git diff --check "$BASE" HEAD
+          git diff --exit-code "$BASE" HEAD -- . ':(exclude)packages/cli/src/commands/review' ':(exclude)packages/core/src/skills/bundled/review/SKILL.md'
+          git diff --stat "$BASE" HEAD
+          node scripts/ts-file-size-ratchet.mjs --base "$BASE" --head HEAD
+          node scripts/check-folder-shape.mjs --base "$BASE" --head HEAD
+          corepack enable
+          corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Build and verify the CLI
+        id: build
+        working-directory: qwen
+        run: |
+          npm run build
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+      - name: Verify the new tests catch the previous implementation
+        if: matrix.stage == 'tests'
+        working-directory: qwen/packages/cli
+        run: python3 ../../../suite/probes/matcher-compare-dec29.py
+      - name: Run unit, integration, reporter, isolation and guest bridge tests
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.stage == 'tests'"
+        working-directory: qwen/packages/cli
+        run: |
+          npm run test -- --maxWorkers=1 src/commands/review/test-efficacy src/commands/review/lib/guest-exec-bridge src/commands/review/agent-prompt.test.ts
+      - name: Check the paired review instructions
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.stage == 'tests'"
+        working-directory: qwen/packages/core
+        run: npm run test -- --maxWorkers=1 src/skills/bundled/review/SKILL.test.ts
+      - name: Assert bundled CLI results on Vitest 3 and 4
+        if: matrix.stage == 'vitest3' || matrix.stage == 'vitest4'
+        working-directory: qwen
+        run: |
+          version=3.2.7
+          if [[ "${{ matrix.stage }}" = vitest4 ]]; then version=4.1.12; fi
+          env -i PATH="$PATH" HOME="$HOME" CI=true VITEST_VERSION="$version" python3 ../suite/probes/matcher-cli-dec29.py
+      - name: Check CLI types
+        if: matrix.stage == 'checks'
+        working-directory: qwen/packages/cli
+        run: NODE_OPTIONS=--max-old-space-size=4096 npm run typecheck
+      - name: Check formatting and lint
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.stage == 'checks'"
+        working-directory: qwen
+        run: |
+          git diff -z --name-only "$BASE" HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only "$BASE" HEAD -- "*.ts" | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only "$BASE" HEAD -- "*.ts" | xargs -0 node_modules/.bin/eslint --max-warnings 0
+      - name: Check tracked files
+        if: always()
+        working-directory: qwen
+        run: git diff --exit-code

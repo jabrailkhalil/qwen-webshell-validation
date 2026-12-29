@@ -23,6 +23,8 @@ cases = {
       async toBeEmpty() { return { pass: state.size === 0, message: () => 'not empty' } }
     })
     it('soft', async () => { reset(); await expect.soft(state).toBeEmpty() })""", 'gated'),
+    'no-snapshot': ("it('missing', () => {reset(); if (state.size) expect(state.size).toMatchSnapshot()})", 'inconclusive'),
+    'bad-properties': ("it('usage', () => {reset(); if (state.size) expect(5).toMatchSnapshot({x:1})})", 'inconclusive'),
     'plain-error': ("""it('runtime', () => {
         reset()
         if (state.size) throw new Error('not empty')
@@ -100,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for key in ['reset','soft-custom','throw-soft','soft-async']:
             assert verdicts[key]=='gated',key
         assert verdicts['quiet']=='inert'
-        for key in ['plain-error','sinon','uvu']:
+        for key in ['plain-error','sinon','uvu','no-snapshot','bad-properties']:
             assert verdicts[key]=='inconclusive'
             assert reasons[key]=='unclassified-body-failure',key
     else:

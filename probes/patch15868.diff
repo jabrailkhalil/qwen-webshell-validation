@@ -1,0 +1,78 @@
+diff --git a/packages/cli/src/commands/review/test-efficacy-probe-reporter.ts b/packages/cli/src/commands/review/test-efficacy-probe-reporter.ts
+index ef85420b89da065ded84d925fbe343a4a44760d8..41dd3e9c5e19047df9fa2183fe9fdd4177cc30b5 100644
+--- a/packages/cli/src/commands/review/test-efficacy-probe-reporter.ts
++++ b/packages/cli/src/commands/review/test-efficacy-probe-reporter.ts
+@@ -18,11 +18,15 @@ function makeRunner(VitestTestRunner, getFn, chai, AssertionError, AsyncLocalSto
+   // Snapshots and custom matchers can throw ordinary Errors. Keep the actual
+   // objects so catching a mismatch and throwing an unrelated error won't count.
+   const attempt = new AsyncLocalStorage();
+-  function record(error) {
+-    if (error && typeof error === 'object') attempt.getStore()?.add(error);
+-    throw error;
+-  }
+   function watch(target, key, matcher = false) {
++    // A missing snapshot in CI and invalid property matchers throw without
++    // an expected value. Neither proves a comparison failed.
++    function record(error) {
++      if (error && typeof error === 'object' && (matcher || error.expected !== undefined)) {
++        attempt.getStore()?.add(error);
++      }
++      throw error;
++    }
+     const original = target[key];
+     target[key] = function (...args) {
+       // A soft matcher serializes its own error and returns normally. Only
+diff --git a/packages/cli/src/commands/review/test-efficacy.reporter.test.ts b/packages/cli/src/commands/review/test-efficacy.reporter.test.ts
+index d882743ebb36dec4b6e4e0196535c0c1498c269e..87e4097b9fd8d7e9541f08e82b589d37ac324719 100644
+--- a/packages/cli/src/commands/review/test-efficacy.reporter.test.ts
++++ b/packages/cli/src/commands/review/test-efficacy.reporter.test.ts
+@@ -47,6 +47,20 @@ const cases = [
+     body: "import { it, expect } from 'vitest'; it('changed', () => expect({x:1}).toMatchSnapshot({x:2}));",
+     verdict: 'gated',
+   },
++  {
++    name: 'missing snapshot in CI',
++    file: 'missing-snapshot.test.js',
++    body: "import { it, expect } from 'vitest'; it('missing', () => expect(1).toMatchSnapshot());",
++    verdict: 'inconclusive',
++    reason: 'unclassified-body-failure',
++  },
++  {
++    name: 'snapshot properties on a primitive',
++    file: 'invalid-properties.test.js',
++    body: "import { it, expect } from 'vitest'; it('invalid', () => expect(5).toMatchSnapshot({x:1}));",
++    verdict: 'inconclusive',
++    reason: 'unclassified-body-failure',
++  },
+   {
+     name: 'expected failure that unexpectedly passes',
+     file: 'fails.test.js',
+@@ -285,7 +299,12 @@ describe('classifyProbeRun with real Vitest reporter output', () => {
+         '--reporter=json',
+         PROBE_REPORTER,
+       ],
+-      { cwd: root, encoding: 'utf8', timeout: 30_000 },
++      {
++        cwd: root,
++        encoding: 'utf8',
++        env: { ...process.env, CI: '1' },
++        timeout: 30_000,
++      },
+     );
+     expect(run.error).toBeUndefined();
+     expect(run.signal).toBeNull();
+diff --git a/packages/core/src/skills/bundled/review/SKILL.md b/packages/core/src/skills/bundled/review/SKILL.md
+index 63296a9417030d726c9e3804c922237110042323..56f00fba49306803eee86f35f64dafe26b09dae5 100644
+--- a/packages/core/src/skills/bundled/review/SKILL.md
++++ b/packages/core/src/skills/bundled/review/SKILL.md
+@@ -617,7 +617,9 @@ Rules: at most `plan.budget.specialistCap` — which is **0 below 80 source line
+ 
+ ### What Agent 7's results mean downstream
+ 
+-The efficacy report's `harnessValidated` is the probe kit's own control, and it has THREE values: `false` means an injected always-failing test left the runner green, every would-be survivor was re-classed inconclusive (counted in `mutants.skippedForControl` / `hunks.skippedForControl`, which is NOT the budget running out), and the terminal should say the probe harness could not be validated rather than implying clean coverage; `null` means the control produced no verdict — either it never ran (no green baseline, no candidates, no budget, an unreadable probe file) or it ran and died before answering (its deadline killed it, the runner could not be spawned), which the outer catch leaves as `null` rather than as a fabricated `false`. Say which of the two the report supports rather than "the control never ran", because for the second it did. Neither validated nor refuted either way, so a survivor stands but unconfirmed; only `true` licenses reading a survivor as a coverage gap. Build and test results are **deterministic facts**. A code-caused failure skips Step 4 verification — the `[build]` / `[test]` source tag is how it is recognised as pre-confirmed. An environment/setup failure (a missing dependency, a tool not installed) is informational only and must not affect the verdict. Test-efficacy findings are deterministic in the same way, and likewise pre-confirmed.
++Read `harnessValidated` alongside the control note. Only `true` confirms that a survivor indicates a coverage gap. `false` means the injected failing test left the runner green. Report the harness as unvalidated and treat would-be survivors as inconclusive. `null` means the control was skipped, stopped before answering, or completed without conclusive assertion evidence. Use the note to distinguish these cases. Any remaining survivor is unconfirmed. `mutants.skippedForControl` and `hunks.skippedForControl` count work blocked by the control, including an inconclusive control. Keep those counts separate from budget skips.
++
++Build and test results are **deterministic facts**. A code-caused failure skips Step 4 verification — the `[build]` / `[test]` source tag is how it is recognised as pre-confirmed. An environment/setup failure (a missing dependency, a tool not installed) is informational only and must not affect the verdict. Test-efficacy findings are deterministic in the same way, and likewise pre-confirmed.
+ 
+ When the PR side's tests fail, Agent 7's brief has it **measure** the attribution rather than judge it by path: `base-tree` + `test-delta` rerun the same failed commands on the built merge base and diff the failing **file sets**. `netNew` (fails on the PR side only) is the PR's own failure by measurement — a Critical even in a file the diff never touched; `shared` (fails on base too) is pre-existing by measurement — never filed, even in a file the diff rewrote. Counts are deliberately not compared: a flaky suite fails different test names between two runs of the same tree, so the file-set difference is the signal and an empty `netNew` is the strongest "pre-existing" statement available. Where the delta cannot rule — no merge base, an unparsed failure, a timed-out base rerun, a base rerun that failed without naming any failing file (it did not measure the base), or a command the whole-command budget could not fit — the old path judgment stands, and the report names each case with its own reason rather than folding them into one.
+ 
