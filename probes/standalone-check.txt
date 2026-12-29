@@ -39,6 +39,13 @@
         expect(probe!.bridge.postMessage).not.toHaveBeenCalled();
       }
     } finally {
-      vi.unstubAllGlobals();
+      try {
+        for (const item of mounted.splice(0)) {
+          act(() => item.root.unmount());
+          item.container.remove();
+        }
+      } finally {
+        vi.unstubAllGlobals();
+      }
     }
   });
