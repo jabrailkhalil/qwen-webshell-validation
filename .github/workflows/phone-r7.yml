@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  checks:
+  chromium:
     if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -16,7 +16,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 9035e8b88ceb75d33c1388e5a3d63b7dc2bfb391
+      SHA: 405647d6622d73587861c529571e812686b749c1
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -32,7 +32,7 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "77d276f9966ff43ea167a9375a415699b0c86efc"
+          test "$(git rev-parse HEAD^{tree})" = "8490edf9c90c8e86dcc774265f3cc4bf2503dcee"
           test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
           git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
           git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
@@ -44,7 +44,13 @@ jobs:
         run: |
           corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
           test -s packages/web-shell/dist/index.html
+      - name: Install Chromium
+        working-directory: source
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
       - name: Check the PR files
+        if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source
         run: |
           git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD | xargs -0 node_modules/.bin/prettier --check
@@ -54,22 +60,6 @@ jobs:
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
         run: npm run test -- --maxWorkers=2 client/components/dialogs/AddWorkspaceDialog client/components/dialogs/DialogShell.test.tsx
-      - name: Install Chromium and WebKit
-        working-directory: source
-        run: |
-          node node_modules/playwright/cli.js install --with-deps chromium webkit
-          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium webkit; fi
-      - name: Set up iPhone emulation
-        working-directory: source/packages/web-shell
-        run: |
-          cat > playwright.phone-check.config.ts <<'EOF'
-          import { defineConfig, devices } from '@playwright/test';
-          import config from './playwright.config';
-          export default defineConfig({
-            ...config,
-            projects: [{ name: 'iphone', use: { ...devices['iPhone 13'] } }],
-          });
-          EOF
       - name: Chromium production
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
@@ -82,13 +72,6 @@ jobs:
         working-directory: source/packages/web-shell
         run: |
           npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts
-      - name: WebKit production
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        working-directory: source/packages/web-shell
-        env:
-          WEB_SHELL_E2E_USE_PREVIEW: '1'
-        run: |
-          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'
       - name: Record browser evidence before and after the picker fix
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
@@ -137,6 +120,11 @@ jobs:
               await expect(path).toBeInViewport({ratio:1});
               await page.keyboard.press('ArrowUp');
               await expect(options.last()).toHaveAttribute('aria-selected','true');
+              if (process.env.STAGE==='after') {
+                await expect(options.last()).toBeInViewport({ratio:1});
+                console.log('Selected row:',await options.last().boundingBox());
+                await page.screenshot({path:process.env.GITHUB_WORKSPACE+'/shots/after-selected.png',animations:'disabled'});
+              }
               await page.keyboard.press('Enter');
               await expect(options).toHaveCount(1);
               await expect(options).toHaveText('item/');
@@ -163,7 +151,7 @@ jobs:
             done
             STAGE="$stage" npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.pick-evidence.spec.ts
           done
-          test "$(find "$out" -name '*.png' | wc -l)" = 4
+          test "$(find "$out" -name '*.png' | wc -l)" = 5
           git diff --exit-code
       - name: Collect browser evidence
         if: "!cancelled()"
@@ -174,6 +162,65 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  webkit:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: 405647d6622d73587861c529571e812686b749c1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 15
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Confirm tree and install pinned dependencies
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "8490edf9c90c8e86dcc774265f3cc4bf2503dcee"
+          test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
+          git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
+          git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+      - name: Build Web Shell with its dependencies
+        id: build
+        working-directory: source
+        run: |
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+          test -s packages/web-shell/dist/index.html
+      - name: Install WebKit
+        working-directory: source
+        run: |
+          node node_modules/playwright/cli.js install --with-deps webkit
+          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install webkit; fi
+      - name: Set up iPhone emulation
+        working-directory: source/packages/web-shell
+        run: |
+          cat > playwright.phone-check.config.ts <<'EOF'
+          import { defineConfig, devices } from '@playwright/test';
+          import config from './playwright.config';
+          export default defineConfig({
+            ...config,
+            projects: [{ name: 'iphone', use: { ...devices['iPhone 13'] } }],
+          });
+          EOF
+      - name: WebKit production
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        working-directory: source/packages/web-shell
+        env:
+          WEB_SHELL_E2E_USE_PREVIEW: '1'
+        run: |
+          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'
   bundle:
     if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
     runs-on: ubuntu-24.04
@@ -182,7 +229,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 9035e8b88ceb75d33c1388e5a3d63b7dc2bfb391
+      SHA: 405647d6622d73587861c529571e812686b749c1
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -198,7 +245,7 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "77d276f9966ff43ea167a9375a415699b0c86efc"
+          test "$(git rev-parse HEAD^{tree})" = "8490edf9c90c8e86dcc774265f3cc4bf2503dcee"
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build, bundle and smoke test the CLI
