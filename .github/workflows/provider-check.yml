@@ -1,0 +1,60 @@
+name: Standalone artifact downloads
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/provider-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - topic: provider
+            sha: 2b5fe2114064c19cefd67efa9e5fe3ee79508cad
+    name: ${{ matrix.topic }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      QWEN_SKIP_PREPARE: '1'
+      CI: 'true'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Build exact revision
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+          corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
+
+
+      - name: Compare native and browser routes for standalone artifacts
+        run: |
+          cd source/packages/web-shell
+          python3 - <<'PY'
+          from pathlib import Path
+          file=Path('client/components/artifacts/ProviderArtifactPreview.test.tsx')
+          s=file.read_text()
+          assert s.rstrip().endswith('});')
+          case=Path('../../../probes/standalone-check.txt').read_text()
+          s=s.replace("import { afterEach,", "import { Blob as NodeBlob } from 'node:buffer';\nimport { installBridge } from '../../test/download-bridge';\nimport { afterEach,",1)
+          file.write_text(s.rstrip()[:-3]+case+'});\n')
+          PY
+          corepack pnpm exec vitest run ProviderArtifactPreview.test.tsx --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/report.json"
+          jq -e '[.testResults[].assertionResults[] | select((.title | contains("bridge=")) and .status == "passed")] | length == 6' "$RUNNER_TEMP/report.json"

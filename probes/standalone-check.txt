@@ -1,0 +1,44 @@
+  it.each([
+    ['image/png', 'plot.png', true, true],
+    ['application/zip', 'files.zip', true, true],
+    ['application/pdf', 'page.pdf', true, false],
+    ['image/png', 'plot.png', false, false],
+    ['application/zip', 'files.zip', false, false],
+    ['application/pdf', 'page.pdf', false, false],
+  ] as const)('standalone %s %s bridge=%s native=%s', async (mime, title, android, native) => {
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.stubGlobal('URL', class extends URL {
+      static override createObjectURL = vi.fn(() => 'blob:provider');
+      static override revokeObjectURL = vi.fn();
+    });
+    try {
+      const probe = android ? installBridge() : undefined;
+      const readArtifactContent = vi.fn(async () => new Blob([new Uint8Array([0,255,128])],{type:mime}));
+      const host = renderStandalonePanel(
+        managedArtifact({ title, workspacePath: 'reports/' + title, mimeType: mime }),
+        {listArtifacts: vi.fn(async () => ({artifacts:[]})), readArtifactContent},
+      );
+      await flush();
+      const link = host.querySelector<HTMLAnchorElement>('a[download]')!;
+      expect(link?.download).toBe(title);
+      expect(link.getAttribute('href')).toBe('blob:provider');
+      const click = new Event('click', { bubbles:true, cancelable:true });
+      await act(async () => { link.dispatchEvent(click); });
+      await flush();
+      expect(click.defaultPrevented).toBe(native);
+      expect(readArtifactContent).toHaveBeenCalledTimes(1);
+      expect(mockWorkspaceActions.readFileBytes).not.toHaveBeenCalled();
+      expect(mockWorkspaceActions.readWorkspaceFile).not.toHaveBeenCalled();
+      if (native) {
+        expect(JSON.parse(String(probe!.bridge.postMessage.mock.calls[0]![0]))).toMatchObject({
+          op:'begin', name:title, mime, size:3,
+        });
+        expect(probe!.frames).toHaveLength(1);
+        expect(Array.from(probe!.frames[0]!.slice(36))).toEqual([0,255,128]);
+      } else if (android) {
+        expect(probe!.bridge.postMessage).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
