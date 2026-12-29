@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/phone-r7.yml'
-      - 'probes/phone-r7.txt'
+      - 'probes/phone-r7.patch'
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,39 +46,16 @@ jobs:
         run: |
           corepack pnpm --filter '@qwen-code/web-shell...' --workspace-concurrency=2 run build
           test -s packages/web-shell/dist/index.html
-      - name: Install Chromium and WebKit
-        working-directory: source
-        run: |
-          node node_modules/playwright/cli.js install --with-deps chromium webkit
-          if test -f node_modules/@playwright/test/node_modules/playwright/cli.js; then node node_modules/@playwright/test/node_modules/playwright/cli.js install chromium webkit; fi
-      - name: Add R7 browser witnesses
-        working-directory: source/packages/web-shell
-        run: |
-          cat ../../../probes/probes/phone-r7.txt >>client/e2e/web-shell.remote-workspace-add.spec.ts
-          cat > playwright.phone-check.config.ts <<'EOF'
-          import { defineConfig, devices } from '@playwright/test';
-          import config from './playwright.config';
-          export default defineConfig({
-            ...config,
-            projects: [{ name: 'iphone', use: { ...devices['iPhone 13'] } }],
-          });
-          EOF
-      - name: Chromium production
-        if: "!cancelled() && steps.build.outcome == 'success'"
+      - name: Capture the landscape regression on Chromium preview
         working-directory: source/packages/web-shell
         env:
           WEB_SHELL_E2E_USE_PREVIEW: '1'
         run: |
+          node ../../node_modules/playwright/cli.js install --with-deps chromium
+          if test -f ../../node_modules/@playwright/test/node_modules/playwright/cli.js; then node ../../node_modules/@playwright/test/node_modules/playwright/cli.js install chromium; fi
+          cd ../..
+          git apply --check "$GITHUB_WORKSPACE/probes/probes/phone-r7.patch"
+          git apply "$GITHUB_WORKSPACE/probes/probes/phone-r7.patch"
+          cd packages/web-shell
+          grep 'keeps the path and child' client/e2e/web-shell.remote-workspace-add.spec.ts
           npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser|first desktop key'
-      - name: Chromium Strict Mode
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        working-directory: source/packages/web-shell
-        run: |
-          npm run test:e2e -- --project=chromium --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser|first desktop key'
-      - name: WebKit production
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        working-directory: source/packages/web-shell
-        env:
-          WEB_SHELL_E2E_USE_PREVIEW: '1'
-        run: |
-          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'
