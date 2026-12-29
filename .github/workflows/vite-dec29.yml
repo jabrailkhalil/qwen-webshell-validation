@@ -1,4 +1,4 @@
-name: Verify Qwen preview after the new lint gate
+name: Trial merge for Qwen preview after 22909
 on:
   push:
     branches: [main]
@@ -39,6 +39,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SHA"
           test "$(git rev-parse HEAD^2)" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
           test "$(git write-tree)" = "febbb43859099caa03250f07fa067d08956be218"
+          git fetch --no-tags --depth=8 https://github.com/QwenLM/qwen-code.git 8a9ceee1e605d1a0401433cfde86b2ed62106d73
+          git -c user.name=jabrailkhalil -c user.email=jabrailkhalil@users.noreply.github.com merge --no-edit --no-ff FETCH_HEAD
+          test "$(git rev-parse HEAD^)" = "$SHA"
+          test "$(git rev-parse HEAD^2)" = "8a9ceee1e605d1a0401433cfde86b2ed62106d73"
+          test "$(git write-tree)" = "ff78d737f997146f9fcfebc8f153eea691892874"
           git diff --check HEAD^2 HEAD
           test "$(git diff --name-only HEAD^2 HEAD | wc -l)" = 4
           git diff --exit-code HEAD^2 HEAD -- .github
