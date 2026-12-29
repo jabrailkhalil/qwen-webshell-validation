@@ -88,7 +88,8 @@ jobs:
         env:
           WEB_SHELL_E2E_USE_PREVIEW: '1'
         run: |
-          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'      - name: Record browser evidence before and after the picker fix
+          node ../../node_modules/playwright/cli.js test --config playwright.phone-check.config.ts --workers=1 --retries=0 web-shell.remote-workspace-add.spec.ts -g 'phone folder browser'
+      - name: Record browser evidence before and after the picker fix
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
         run: |
