@@ -16,7 +16,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 347fbeacecae449fd26a1117d769c02d48df5a3e
+      SHA: ce87bd978d05421824d8307b63be32e844541117
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -32,10 +32,10 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "e44466462bfce83da9651d4492d4bb541e71e158"
-          test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
-          git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
-          git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
+          test "$(git rev-parse HEAD^{tree})" = "4f811e4e2e54a5d874d08f665d143826e1aecfb0"
+          test "$(git rev-parse 8a9ceee1e605d1a0401433cfde86b2ed62106d73^{commit})" = "8a9ceee1e605d1a0401433cfde86b2ed62106d73"
+          git diff --check 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD
+          git diff --exit-code 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD -- .github
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build Web Shell with its dependencies
@@ -53,9 +53,9 @@ jobs:
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source
         run: |
-          git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD | xargs -0 node_modules/.bin/prettier --check
-          git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint --deny-warnings
-          git diff -z --name-only fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint --max-warnings=0
+          git diff -z --name-only 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD -- packages/web-shell | xargs -0 node_modules/.bin/eslint --max-warnings=0
       - name: Test the picker, remote workers and the dialog
         if: "!cancelled() && steps.build.outcome == 'success'"
         working-directory: source/packages/web-shell
@@ -170,7 +170,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 347fbeacecae449fd26a1117d769c02d48df5a3e
+      SHA: ce87bd978d05421824d8307b63be32e844541117
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -186,10 +186,10 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "e44466462bfce83da9651d4492d4bb541e71e158"
-          test "$(git rev-parse fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05^{commit})" = "fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05"
-          git diff --check fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD
-          git diff --exit-code fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05 HEAD -- .github
+          test "$(git rev-parse HEAD^{tree})" = "4f811e4e2e54a5d874d08f665d143826e1aecfb0"
+          test "$(git rev-parse 8a9ceee1e605d1a0401433cfde86b2ed62106d73^{commit})" = "8a9ceee1e605d1a0401433cfde86b2ed62106d73"
+          git diff --check 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD
+          git diff --exit-code 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD -- .github
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build Web Shell with its dependencies
@@ -229,7 +229,7 @@ jobs:
       QWEN_SKIP_PREPARE: '1'
       CI: 'true'
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-      SHA: 347fbeacecae449fd26a1117d769c02d48df5a3e
+      SHA: ce87bd978d05421824d8307b63be32e844541117
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -245,7 +245,7 @@ jobs:
         working-directory: source
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          test "$(git rev-parse HEAD^{tree})" = "e44466462bfce83da9651d4492d4bb541e71e158"
+          test "$(git rev-parse HEAD^{tree})" = "4f811e4e2e54a5d874d08f665d143826e1aecfb0"
           corepack enable
           corepack pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
       - name: Build, bundle and smoke test the CLI

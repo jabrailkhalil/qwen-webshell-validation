@@ -27,20 +27,20 @@ jobs:
           repository: jabrailkhalil/qwen-code
           persist-credentials: false
           path: source
-          ref: 2b5fe2114064c19cefd67efa9e5fe3ee79508cad
+          ref: 881044f04a53c82dcd283750407620843047f6f5
           fetch-depth: 7
       - name: Verify the tested snapshot
         run: |
           mkdir evidence
-          test "$(git -C source rev-parse HEAD)" = "2b5fe2114064c19cefd67efa9e5fe3ee79508cad"
+          test "$(git -C source rev-parse HEAD)" = "881044f04a53c82dcd283750407620843047f6f5"
           test "$(git -C source rev-parse HEAD~5)" = "8a2fe012c0454cc2c5715e9ec7d1b98645d5b936"
           test "$(git -C source diff --name-only HEAD~5 HEAD~4 | wc -l)" = 3
           test "$(git -C source write-tree --prefix=packages/mobile-shell/)" = "cd54afff3df6364fe36494bd16bc859be1de3d39"
           git -C source diff --exit-code HEAD^2 HEAD -- .github
-          test "$(git -C source rev-parse HEAD^2)" = "ed0192e84986506f0b28e345e8df6498aca8464c"
-          test "$(git -C source write-tree)" = "fad37b804dfdaa5890c023ae3daf3f3d68c9c1d3"
-          git -C source diff --check ed0192e84986506f0b28e345e8df6498aca8464c HEAD
-          git -C source diff --stat ed0192e84986506f0b28e345e8df6498aca8464c HEAD
+          test "$(git -C source rev-parse HEAD^2)" = "8a9ceee1e605d1a0401433cfde86b2ed62106d73"
+          test "$(git -C source write-tree)" = "2fe701307180793e01aa914da9abc0d6c54a29e7"
+          git -C source diff --check 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD
+          git -C source diff --stat 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.x'
@@ -49,8 +49,8 @@ jobs:
         working-directory: source
         run: |
           echo "TMPDIR=$(mktemp -d /var/tmp/qwen-ci-XXXXXX)" >> "$GITHUB_ENV"
-          node scripts/ts-file-size-ratchet.mjs --base ed0192e84986506f0b28e345e8df6498aca8464c --head HEAD
-          node scripts/check-folder-shape.mjs --base ed0192e84986506f0b28e345e8df6498aca8464c --head HEAD
+          node scripts/ts-file-size-ratchet.mjs --base 8a9ceee1e605d1a0401433cfde86b2ed62106d73 --head HEAD
+          node scripts/check-folder-shape.mjs --base 8a9ceee1e605d1a0401433cfde86b2ed62106d73 --head HEAD
           node --test .github/scripts/check-test-file-size.test.mjs
       - name: Frozen install and explicit build
         id: install
@@ -142,7 +142,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: source
         run: |
-          mapfile -t paths < <(git diff --name-only ed0192e84986506f0b28e345e8df6498aca8464c HEAD -- '*.ts' '*.tsx' '*.md')
+          mapfile -t paths < <(git diff --name-only 8a9ceee1e605d1a0401433cfde86b2ed62106d73 HEAD -- '*.ts' '*.tsx' '*.md')
           corepack pnpm exec prettier --check "${paths[@]}"
       - name: Check changed TypeScript sources
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -159,4 +159,4 @@ jobs:
         working-directory: source
         run: |
           git diff --exit-code
-          test "$(git write-tree)" = "fad37b804dfdaa5890c023ae3daf3f3d68c9c1d3"
+          test "$(git write-tree)" = "2fe701307180793e01aa914da9abc0d6c54a29e7"

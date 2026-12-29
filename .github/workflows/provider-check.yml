@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - topic: provider
-            sha: 2b5fe2114064c19cefd67efa9e5fe3ee79508cad
+            sha: 881044f04a53c82dcd283750407620843047f6f5
     name: ${{ matrix.topic }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
