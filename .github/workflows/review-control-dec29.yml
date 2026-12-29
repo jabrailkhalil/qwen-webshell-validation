@@ -11,8 +11,8 @@ env:
   CI: 'true'
   COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
   QWEN_SKIP_PREPARE: '1'
-  SOURCE: 58b07a797e5022c8865f03d149569ba65996294c
-  TREE: 4d02688e58214855971b079a48a38b71dccb94d7
+  SOURCE: a7eb5563a95b3ef701f52519050bdde60152f546
+  TREE: a8d7cce7873cb058b6923891c22efb1d65c7ee5d
   BASE: fd9dd10a4baf41ebfdd84fdcdde5dfe1169b8b05
   PREVIOUS: 63b9bbd08f1a57a8f489b4e2a37f9533b639cdb0
 jobs:
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [tests, controls, checks]
+        stage: [tests, vitest3, vitest4, checks]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -72,12 +72,12 @@ jobs:
         run: |
           npm run test -- --maxWorkers=1 src/commands/review/test-efficacy src/commands/review/lib/guest-exec-bridge src/commands/review/agent-prompt.test.ts
       - name: Assert bundled CLI results on Vitest 3 and 4
-        if: matrix.stage == 'controls'
+        if: matrix.stage == 'vitest3' || matrix.stage == 'vitest4'
         working-directory: qwen
         run: |
-          for version in 3.2.7 4.1.12; do
-            env -i PATH="$PATH" HOME="$HOME" CI=true VITEST_VERSION="$version" python3 ../suite/probes/matcher-cli-dec29.py
-          done
+          version=3.2.7
+          if [[ "${{ matrix.stage }}" = vitest4 ]]; then version=4.1.12; fi
+          env -i PATH="$PATH" HOME="$HOME" CI=true VITEST_VERSION="$version" python3 ../suite/probes/matcher-cli-dec29.py
       - name: Check CLI types
         if: matrix.stage == 'checks'
         working-directory: qwen/packages/cli

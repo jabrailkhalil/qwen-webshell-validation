@@ -50,6 +50,9 @@ with tempfile.TemporaryDirectory() as tmp:
         "name": "local-check", "packageManager": "pnpm@11.24.0", "private": True, "workspaces": ["packages/*"],
         "devDependencies": {"vite": ("5.4.21" if version=="3.2.7" else "7.3.6"), "vitest": version, "sinon":"19.0.2", "uvu":"0.5.6"}
     }))
+    if version.startswith('4.'):
+        manifest = {"name":"local-check","private":True,"workspaces":["packages/*"],"devDependencies":{"vite":"7.3.6","vitest":version}}
+        (repo/'package.json').write_text(json.dumps(manifest))
     (repo/prefix).mkdir(parents=True)
     (repo/'packages/lib/package.json').write_text('{"name":"local-lib","type":"module","private":true}')
     src = repo/prefix/'reset.ts'
@@ -71,16 +74,12 @@ with tempfile.TemporaryDirectory() as tmp:
     git('add', 'packages')
     git('commit', '-qm', 'Clear the set and add real tests')
     git('worktree', 'add', '-q', '--detach', str(tree), 'HEAD')
-    binary = Path('node_modules/vitest' if version.startswith('3.') else 'packages/harness/cli/node_modules/vitest').resolve(strict=True)
-    (tree/'node_modules').mkdir(exist_ok=True)
-    (tree/'node_modules'/'vitest').symlink_to(binary, target_is_directory=True)
     if version.startswith('3.'):
-        fixtures=root/'libraries'
-        fixtures.mkdir()
-        (fixtures/'package.json').write_text('{"private":true,"dependencies":{"uvu":"0.5.6","sinon":"19.0.2"}}')
-        sp.run(['npm','install','--no-package-lock','--no-fund','--no-audit','--ignore-scripts'],cwd=fixtures,check=True)
-        for lib in ['uvu','sinon']:
-            (tree/'node_modules'/lib).symlink_to(fixtures/'node_modules'/lib,target_is_directory=True)
+        sp.run(['npm','install','--no-package-lock','--ignore-scripts','--no-fund','--no-audit'],cwd=tree,check=True)
+    else:
+        # Use the same Vitest and Vite pair as packages/harness on a real
+        # directory, which the review command can share with its worktree.
+        sp.run(['npm','install','--no-package-lock','--ignore-scripts','--legacy-peer-deps','--no-fund','--no-audit'],cwd=tree,check=True)
     assert json.loads((tree/'node_modules/vitest/package.json').read_text())['version'] == version
     plan, out = root/'files.json', root/'result.json'
     plan.write_text(json.dumps(dict(files=files)))
@@ -89,6 +88,7 @@ with tempfile.TemporaryDirectory() as tmp:
     data = json.loads(out.read_text())
     print(json.dumps(data, indent=2)[:9000], flush=True)
     assert not data['unreachable']
+    assert 'dependency farm incomplete' not in json.dumps(data)
     assert len(data['probed']) == len(expected)
     print('Vitest',version,'harnessValidated',data['harnessValidated'],flush=True)
     verdicts={row['file'].split('/')[-1].split('.')[0]:row['verdict'] for row in data['probed']}
@@ -106,6 +106,9 @@ with tempfile.TemporaryDirectory() as tmp:
     else:
         note=json.dumps(data)
         assert data['harnessValidated'] is None
+        assert reasons['quiet']=='control-inconclusive'
+        assert reasons['reset']=='reporter-unavailable'
+        assert 'no assertion metadata' in note
         assert 'stayed green' not in note and 'did not turn the run red' not in note
         assert data['mutants']['killed']==data['mutants']['survived']==0
         assert all(v=='inconclusive' for v in verdicts.values())
