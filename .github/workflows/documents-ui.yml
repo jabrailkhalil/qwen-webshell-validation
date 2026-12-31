@@ -6,6 +6,7 @@ on:
       - '.github/workflows/documents-ui.yml'
       - 'document_probe.py'
       - 'probe.html'
+      - 'browser.patch'
 permissions:
   contents: read
 jobs:
@@ -26,6 +27,7 @@ jobs:
           sparse-checkout: |
             packages/mobile-shell
             packages/web-shell/client/utils
+            packages/web-shell/client/components/artifacts
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: QwenLM/qwen-code
@@ -45,6 +47,9 @@ jobs:
           test "$(git -C head rev-parse HEAD:packages/mobile-shell)" = cd54afff3df6364fe36494bd16bc859be1de3d39
           test "$(git -C base rev-parse HEAD:packages/mobile-shell)" = 7fba8d0dcc8571111535b0ab2f23b69ec631417a
           test "$(git -C head rev-parse HEAD:packages/web-shell/client/utils)" = 888c4acb8786a74ebf3c20d0faa5527589c98755
+          test "$(git -C head rev-parse HEAD:packages/web-shell/client/components/artifacts/artifact-download-utils.ts)" = 114a9a96da39a3f3aca82409888e1c450a6b3e86
+          git -C head apply --index ../browser.patch
+          test "$(git -C head rev-parse :packages/web-shell/client/utils/saveBlob.ts)" = a60d6a9acbc1e673e027f62e80439dc3ad56a3a2
           for file in gradlew gradle/wrapper/gradle-wrapper.{jar,jar.sha256,properties}; do
             cmp "base/packages/mobile-shell/$file" "head/packages/mobile-shell/$file"
           done

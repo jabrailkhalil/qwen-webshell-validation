@@ -1,0 +1,32 @@
+diff --git a/packages/web-shell/client/utils/saveBlob.ts b/packages/web-shell/client/utils/saveBlob.ts
+index 736321e..a60d6a9 100644
+--- a/packages/web-shell/client/utils/saveBlob.ts
++++ b/packages/web-shell/client/utils/saveBlob.ts
+@@ -6,6 +6,7 @@
+
+ /// <reference types="vite/client" />
+
++import { triggerBlobDownload } from '../components/artifacts/artifact-download-utils.js';
+ import { base64ToBlob } from './base64.js';
+
+ type DownloadBridge = {
+@@ -50,18 +51,7 @@ export async function saveBlob(
+   const bridge =
+     import.meta.env.MODE === 'transcript' ? undefined : nativeBridge();
+   if (!bridge) {
+-    const url = URL.createObjectURL(blob);
+-    try {
+-      const link = document.createElement('a');
+-      link.href = url;
+-      link.download = filename;
+-      link.addEventListener('click', (event) => event.stopPropagation());
+-      document.body.appendChild(link);
+-      link.click();
+-      link.remove();
+-    } finally {
+-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+-    }
++    triggerBlobDownload(blob, filename);
+     onSaved?.();
+     return;
+   }
