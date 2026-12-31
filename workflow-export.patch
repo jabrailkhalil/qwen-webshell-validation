@@ -1,0 +1,33 @@
+diff --git a/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx b/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx
+index 4d744b2..0cd0376 100644
+--- a/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx
++++ b/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx
+@@ -29,6 +29,7 @@ import { WorkflowRunProgress } from './WorkflowRunProgress';
+ import { formatRuntime } from '../../utils/formatRuntime';
+ import { formatContextTokens } from '../../utils/formatTokenCount';
+ import { formatTimestamp } from '../MessageTimestamp';
++import { triggerBlobDownload } from '../artifacts/artifact-download-utils';
+ import styles from './WorkflowExecutionView.module.css';
+
+ /**
+@@ -262,7 +263,7 @@ function initialDispatchId(task: DaemonSessionWorkflowTaskStatus): string {
+   );
+ }
+
+-function downloadWorkflowHistory(
++async function downloadWorkflowHistory(
+   task: DaemonSessionWorkflowTaskStatus,
+   runs: readonly DaemonSessionWorkflowTaskStatus[],
+ ): Promise<void> {
+@@ -332,7 +333,10 @@ function downloadWorkflowHistory(
+     null,
+     2,
+   );
+-  return saveBlob(
++  // Keep the Android transfer path out of standalone HTML exports.
++  const download =
++    import.meta.env.MODE === 'transcript' ? triggerBlobDownload : saveBlob;
++  await download(
+     new Blob([content], { type: 'application/json' }),
+     `workflow-${task.id.replace(/[^a-zA-Z0-9._-]/g, '-')}-history.json`,
+   );

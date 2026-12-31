@@ -1,12 +1,12 @@
-name: Android downloads with Web Shell on bc708011
+name: Check Android and standalone transcript exports on dec00799
 on:
   push:
-    branches: [verify/web-main-12130-bc708011]
-    paths: ['.github/workflows/android-web-integration.yml']
+    branches: [verify/web-doc-12130-dec00799]
+    paths: ['.github/workflows/android-web-integration.yml', 'workflow-export.patch']
 permissions:
   contents: read
 env:
-  MAIN: bc708011e1c5aa06848786010896412bfcfea956
+  MAIN: dec00799296576a0bae07905faf067783d14ef6c
   BASE: 8a9ceee1e605d1a0401433cfde86b2ed62106d73
   PR: 1dd3117f3266fa8239d2216a5bb6452d7379e80e
   CI: 'true'
@@ -26,7 +26,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: QwenLM/qwen-code
-          ref: bc708011e1c5aa06848786010896412bfcfea956
+          ref: dec00799296576a0bae07905faf067783d14ef6c
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.tree == 'integrated'
+        with:
+          path: .probe
+          sparse-checkout: workflow-export.patch
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Construct a local merge with an explicit common ancestor
         env:
@@ -43,8 +50,12 @@ jobs:
           test "$(wc -l < "$RUNNER_TEMP/changed")" = 48
           if [ "$MODE" = integrated ]; then
             tree=$(git merge-tree --write-tree --merge-base="$BASE" "$MAIN" "$PR") || { echo "$tree"; exit 1; }
+            test "$tree" = 53ebc3985239a5f74108b681da6182ace90a7c43
             local_commit=$(git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit-tree "$tree" -p "$MAIN" -p "$PR" -m 'Temporary integration test only')
             git switch --detach "$local_commit"
+            git apply --index .probe/workflow-export.patch
+            test "$(git write-tree)" = 11586b7f5da00a47036e8aa779d51bb2d30993fd
+            git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit -m 'Verify the standalone workflow download path'
             git diff --name-only "$MAIN" HEAD | LC_ALL=C sort | diff -u "$RUNNER_TEMP/changed" -
             git diff --check "$MAIN" HEAD
             git diff --exit-code "$PR" HEAD -- packages/mobile-shell
@@ -65,6 +76,11 @@ jobs:
         run: |
           export npm_config_workspace_concurrency=1
           npm run build
+      - name: Bundle and start the CLI
+        run: |
+          npm run bundle
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
       - name: Exercise all affected components and integration points
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: packages/web-shell
@@ -81,8 +97,33 @@ jobs:
           corepack pnpm exec vitest run "${tests[@]}" WebShellSidebar.workspace-removal SessionOverviewPanel WorkflowExecutionView ProviderArtifactPreview.test.tsx --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/tests.json"
           jq '{numPassedTests,numFailedTests,numPendingTests,files:(.testResults|length)}' "$RUNNER_TEMP/tests.json"
           if [ "$MODE" = integrated ]; then
-            jq -e '.numFailedTests == 0 and ([.testResults[] | select(.name | endswith("/utils/saveBlob.test.ts")) | .assertionResults[] | select(.status=="passed")] | length == 25) and ([.testResults[] | select(.name | endswith("MediaArtifactPreview.download.dom.test.tsx")) | .assertionResults[] | select(.status=="passed")] | length == 4)' "$RUNNER_TEMP/tests.json"
+            jq -e '.numFailedTests == 0 and .numPendingTests == 0 and .numPassedTests == 652 and ([.testResults[] | select(.name | endswith("/utils/saveBlob.test.ts")) | .assertionResults[] | select(.status=="passed")] | length == 31) and ([.testResults[] | select(.name | endswith("MediaArtifactPreview.download.dom.test.tsx")) | .assertionResults[] | select(.status=="passed")] | length == 4)' "$RUNNER_TEMP/tests.json"
           fi
+      - name: Check standalone and interactive workflow history routing
+        if: ${{ !cancelled() && matrix.tree == 'integrated' && steps.install.outcome == 'success' }}
+        working-directory: packages/web-shell
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('client/components/messages/WorkflowExecutionView.test.tsx')
+          test = path.read_text()
+          target = "it('filters saved runs and exports only the visible history', async () => {"
+          assert test.count(target) == 1
+          test = test.replace(target, """it.each(['transcript', 'production'])('workflow routing for %s', async (mode) => {
+              vi.stubEnv('MODE', mode);
+              const saver = vi.spyOn(await import('../../utils/saveBlob.js'), 'saveBlob');
+          """)
+          marker = 'expect(createObjectURL).toHaveBeenCalledOnce();'
+          assert test.count(marker) == 1
+          test = test.replace(marker, marker + """
+              expect(saver).toHaveBeenCalledTimes(mode === 'transcript' ? 0 : 1);
+              vi.unstubAllEnvs();
+          """)
+          path.with_name('WorkflowExecutionView.route.test.tsx').write_text(test)
+          PY
+          trap 'rm -f client/components/messages/WorkflowExecutionView.route.test.tsx' EXIT
+          corepack pnpm exec vitest run WorkflowExecutionView.route.test.tsx -t 'workflow routing' --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/routing.json"
+          jq -e '.numPassedTests == 2 and .numFailedTests == 0' "$RUNNER_TEMP/routing.json"
       - name: Web Shell types
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: packages/web-shell
