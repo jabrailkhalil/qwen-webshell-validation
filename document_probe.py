@@ -57,9 +57,19 @@ class Loopback(BaseHTTPRequestHandler):
 
 
 def adb(*args):
-    return subprocess.check_output(
-        ["adb", "-s", "emulator-5582", *map(str, args)], timeout=90
-    )
+    client = ["adb", "-s", "emulator-5582"]
+    command = [*client, *map(str, args)]
+    result = subprocess.run(command, capture_output=True, timeout=90)
+    if result.returncode:
+        print(result.stderr.decode(errors="replace")[:500])
+        if b"device offline" in result.stderr and args[:2] in (
+            ("shell", "dumpsys"), ("shell", "uiautomator"), ("exec-out", "screencap")
+        ):
+            print("Waiting for the emulator before repeating a read")
+            subprocess.run([*client, "wait-for-device"], timeout=45, check=True)
+            return subprocess.check_output(command, timeout=90)
+        result.check_returncode()
+    return result.stdout
 
 
 def shell(*args):
@@ -104,8 +114,10 @@ def tap(node):
 
 
 def hide_keyboard():
-    status = shell("dumpsys", "input_method")
-    if re.search(r"\b(?:mInputShown|mIsInputViewShown|mImeWindowVisible)=true\b", status):
+    status = shell("dumpsys input_method | grep -E 'mInputShown=|mIsInputViewShown=|mImeWindowVis=' || true")
+    visible = re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b|mImeWindowVis=(?:0x)?3\b", status)
+    print("Keyboard", "visible" if visible else "hidden")
+    if visible:
         shell("input", "keyevent", "KEYCODE_BACK")
         time.sleep(0.7)
 
@@ -187,8 +199,6 @@ def run():
     adb("reverse", "tcp:8870", "tcp:8870")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
-    shell("wm", "size", "1080x2160")
-    shell("wm", "density", "320")
     shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     launch("base")
     start("control", BINARY, SIZE)

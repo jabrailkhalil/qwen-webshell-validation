@@ -57,6 +57,7 @@ jobs:
             (cd "$source/packages/mobile-shell" && ./gradlew :app:assembleDebug)
             git -C "$source" diff --exit-code
           done
+          (cd head/packages/mobile-shell && ./gradlew --stop)
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
       - name: Exercise actual WebView and DocumentsUI in an isolated emulator
@@ -67,6 +68,7 @@ jobs:
           arch: x86_64
           emulator-port: 5582
           avd-name: qwen-docs
+          ram-size: 3072M
           disable-animations: true
           script: python3 -u document_probe.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
