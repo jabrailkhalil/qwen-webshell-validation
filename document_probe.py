@@ -103,6 +103,13 @@ def tap(node):
     shell("input", "tap", (l + r) // 2, (t + b) // 2)
 
 
+def hide_keyboard():
+    status = shell("dumpsys", "input_method")
+    if re.search(r"\b(?:mInputShown|mIsInputViewShown|mImeWindowVisible)=true\b", status):
+        shell("input", "keyevent", "KEYCODE_BACK")
+        time.sleep(0.7)
+
+
 def launch(source):
     apk = source + "/packages/mobile-shell/app/build/outputs/apk/debug/app-debug.apk"
     print("Installing", source, hashlib.sha256(Path(apk).read_bytes()).hexdigest())
@@ -114,6 +121,9 @@ def launch(source):
             fields = wait_for("fields", lambda a: [n for n in a if n["class"].endswith(".EditText")])
             tap(fields[i])
             shell("input", "text", value)
+            time.sleep(0.8)
+            hide_keyboard()
+            assert any(n["text"] == value for n in nodes()), "Check profile field " + str(i)
         tap(wait_for("save profile", lambda a: button(a, "save")))
     connect = wait_for("connection", lambda a: button(a, "connect", "connect to probe") or not results.empty())
     if connect is not True:
@@ -143,7 +153,9 @@ def picker(name, label):
             raise AssertionError(("Ended before system picker", results.get_nowait()))
         if has_picker(items) and any(n["text"] == name for n in items):
             return button(items, "save")
-    action = wait_for("system picker for " + name, find, 75)
+    wait_for("system picker for " + name, find, 75)
+    hide_keyboard()
+    action = wait_for("visible save action", find)
     print(label, "picker", action["package"], name)
     screen(label)
     return action
@@ -156,7 +168,12 @@ def no_file():
 
 def saved(task, name, size, text=None):
     start(task, name, size, text)
-    tap(picker(name, task))
+    action = picker(name, task)
+    if task == "empty":
+        time.sleep(32)
+        assert has_picker(nodes()) and results.empty()
+        print("Picker remains open past the 30-second transfer timeout")
+    tap(action)
     expect(task, 1, size)
     raw = adb("exec-out", "cat", "/sdcard/Download/" + name)
     expected = text.encode() if text else (bytes(range(251)) * (1 + size // 251))[:size]
@@ -170,6 +187,8 @@ def run():
     adb("reverse", "tcp:8870", "tcp:8870")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
+    shell("wm", "size", "1080x2160")
+    shell("wm", "density", "320")
     shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     launch("base")
     start("control", BINARY, SIZE)
@@ -195,11 +214,12 @@ def run():
     print("PASS oversized input rejected without picker or output")
     saved("retry", BINARY, SIZE)
     saved("limit", "qwen-boundary.bin", LIMIT)
+    saved("empty", "qwen-empty.bin", 0)
     text = "Qwen · 保存文件 · Привет\n"
     saved("utf8", "qwen-note.txt", len(text.encode()), text)
-    assert sorted(n for n in shell("ls", "-1", "/sdcard/Download/").splitlines() if n.startswith("qwen-")) == sorted([BINARY, "qwen-boundary.bin", "qwen-note.txt"])
+    assert sorted(n for n in shell("ls", "-1", "/sdcard/Download/").splitlines() if n.startswith("qwen-")) == sorted([BINARY, "qwen-boundary.bin", "qwen-note.txt", "qwen-empty.bin"])
     screen("complete")
-    print("PASS 5 cases and negative control")
+    print("PASS 6 cases and negative control")
 
 
 if __name__ == "__main__":
