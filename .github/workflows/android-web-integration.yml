@@ -1,0 +1,107 @@
+name: Android downloads with Web Shell on bc708011
+on:
+  push:
+    branches: [verify/web-main-12130-bc708011]
+    paths: ['.github/workflows/android-web-integration.yml']
+permissions:
+  contents: read
+env:
+  MAIN: bc708011e1c5aa06848786010896412bfcfea956
+  BASE: 8a9ceee1e605d1a0401433cfde86b2ed62106d73
+  PR: 1dd3117f3266fa8239d2216a5bb6452d7379e80e
+  CI: 'true'
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+  NODE_OPTIONS: '--max-old-space-size=4608'
+  NO_COLOR: '1'
+jobs:
+  verify:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [main, integrated]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: QwenLM/qwen-code
+          ref: bc708011e1c5aa06848786010896412bfcfea956
+          persist-credentials: false
+      - name: Construct a local merge with an explicit common ancestor
+        env:
+          MODE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$MAIN"
+          git fetch --no-tags --depth=1 https://github.com/QwenLM/qwen-code.git "$BASE"
+          git fetch --no-tags --depth=1 https://github.com/jabrailkhalil/qwen-code.git "$PR"
+          test "$(git rev-parse FETCH_HEAD)" = "$PR"
+          test "$(git rev-parse "$PR^{tree}")" = 5945621c1342432a79111f912005fdc77efebb89
+          git diff --exit-code "$BASE" "$PR" -- .github
+          git diff --name-only "$BASE" "$PR" | LC_ALL=C sort > "$RUNNER_TEMP/changed"
+          test "$(wc -l < "$RUNNER_TEMP/changed")" = 48
+          if [ "$MODE" = integrated ]; then
+            tree=$(git merge-tree --write-tree --merge-base="$BASE" "$MAIN" "$PR") || { echo "$tree"; exit 1; }
+            local_commit=$(git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit-tree "$tree" -p "$MAIN" -p "$PR" -m 'Temporary integration test only')
+            git switch --detach "$local_commit"
+            git diff --name-only "$MAIN" HEAD | LC_ALL=C sort | diff -u "$RUNNER_TEMP/changed" -
+            git diff --check "$MAIN" HEAD
+            git diff --exit-code "$PR" HEAD -- packages/mobile-shell
+            git diff --stat "$MAIN" HEAD
+          fi
+          git rev-parse HEAD^{tree} HEAD:packages/web-shell
+          echo "TREE=$(git write-tree)" >> "$GITHUB_ENV"
+          echo "TMPDIR=$(mktemp -d /var/tmp/qwen-ci-XXXXXX)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Frozen install
+        id: install
+        run: |
+          corepack enable
+          QWEN_SKIP_PREPARE=1 corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Compile dependencies
+        run: |
+          export npm_config_workspace_concurrency=1
+          npm run build
+      - name: Exercise all affected components and integration points
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/web-shell
+        env:
+          MODE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          mapfile -t paths < <(git diff --relative --name-only "$BASE" "$PR" -- '*.test.ts' '*.test.tsx')
+          test "${#paths[@]}" -ge 8
+          tests=()
+          for path in "${paths[@]}"; do
+            if [ "$MODE" = integrated ] || [ -f "$path" ]; then tests+=("$path"); fi
+          done
+          corepack pnpm exec vitest run "${tests[@]}" WebShellSidebar.workspace-removal SessionOverviewPanel WorkflowExecutionView ProviderArtifactPreview.test.tsx --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/tests.json"
+          jq '{numPassedTests,numFailedTests,numPendingTests,files:(.testResults|length)}' "$RUNNER_TEMP/tests.json"
+          if [ "$MODE" = integrated ]; then
+            jq -e '.numFailedTests == 0 and ([.testResults[] | select(.name | endswith("/utils/saveBlob.test.ts")) | .assertionResults[] | select(.status=="passed")] | length == 25) and ([.testResults[] | select(.name | endswith("MediaArtifactPreview.download.dom.test.tsx")) | .assertionResults[] | select(.status=="passed")] | length == 4)' "$RUNNER_TEMP/tests.json"
+          fi
+      - name: Web Shell types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/web-shell
+        run: npm run typecheck
+      - name: Managed host
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/web-shell
+        run: npm run build:managed-host
+      - name: Check integrated files
+        if: ${{ !cancelled() && matrix.tree == 'integrated' && steps.install.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node scripts/ts-file-size-ratchet.mjs --base "$MAIN" --head HEAD
+          node scripts/check-folder-shape.mjs --base "$MAIN" --head HEAD
+          git diff -z --name-only "$MAIN" HEAD -- '*.ts' '*.tsx' '*.md' | xargs -0 node_modules/.bin/prettier --check
+          git diff -z --name-only "$MAIN" HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/oxlint --deny-warnings
+          git diff -z --name-only "$MAIN" HEAD -- '*.ts' '*.tsx' | xargs -0 node_modules/.bin/eslint --max-warnings 0
+      - name: Verify no tracked changes
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          git diff --exit-code
+          test "$(git write-tree)" = "$TREE"
