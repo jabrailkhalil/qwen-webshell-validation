@@ -1,0 +1,78 @@
+name: Android system picker round trip
+on:
+  push:
+    branches: [verify/documentsui-12130-1dd3117f]
+    paths:
+      - '.github/workflows/documents-ui.yml'
+      - 'document_probe.py'
+      - 'probe.html'
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    if: github.repository == 'jabrailkhalil/qwen-webshell-validation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: jabrailkhalil/qwen-code
+          ref: 1dd3117f3266fa8239d2216a5bb6452d7379e80e
+          path: head
+          persist-credentials: false
+          sparse-checkout: |
+            packages/mobile-shell
+            packages/web-shell/client/utils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: QwenLM/qwen-code
+          ref: 8a9ceee1e605d1a0401433cfde86b2ed62106d73
+          path: base
+          persist-credentials: false
+          sparse-checkout: packages/mobile-shell
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check both trees, wrapper and browser code
+        run: |
+          set -euo pipefail
+          test "$(git -C head rev-parse HEAD)" = 1dd3117f3266fa8239d2216a5bb6452d7379e80e
+          test "$(git -C base rev-parse HEAD)" = 8a9ceee1e605d1a0401433cfde86b2ed62106d73
+          test "$(git -C head rev-parse HEAD:packages/mobile-shell)" = cd54afff3df6364fe36494bd16bc859be1de3d39
+          test "$(git -C base rev-parse HEAD:packages/mobile-shell)" = 7fba8d0dcc8571111535b0ab2f23b69ec631417a
+          test "$(git -C head rev-parse HEAD:packages/web-shell/client/utils)" = 888c4acb8786a74ebf3c20d0faa5527589c98755
+          for file in gradlew gradle/wrapper/gradle-wrapper.{jar,jar.sha256,properties}; do
+            cmp "base/packages/mobile-shell/$file" "head/packages/mobile-shell/$file"
+          done
+          (cd head/packages/mobile-shell &&
+            test "$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d ' ' -f1)" = "$(tr -d '[:space:]' < gradle/wrapper/gradle-wrapper.jar.sha256)")
+          npx --yes esbuild@0.25.12 head/packages/web-shell/client/utils/saveBlob.ts --bundle --platform=browser --format=iife --global-name=Qwen --target=chrome111 --define:import.meta.env.MODE='"production"' --outfile=save.js
+      - name: Assemble unmodified host applications
+        run: |
+          for source in base head; do
+            (cd "$source/packages/mobile-shell" && ./gradlew :app:assembleDebug)
+            git -C "$source" diff --exit-code
+          done
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Exercise actual WebView and DocumentsUI in an isolated emulator
+        uses: reactivecircus/android-emulator-runner@324029e2f414c084d8b15ba075288885e74aef9c
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-port: 5590
+          avd-name: qwen-docs
+          disable-animations: true
+          script: python3 -u document_probe.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: android-documents-ui
+          path: proof/
+          if-no-files-found: ignore
+          retention-days: 14

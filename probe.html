@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android save verification</title>
+<style>body { font: 18px/1.6 system-ui; margin: 2rem; color: #18324c } pre { white-space: pre-wrap }</style>
+<h2>Save to device</h2>
+<p>WebView / Android system picker</p>
+<pre id="state"></pre>
+<script src="/save.js"></script>
+<script>
+const state = document.getElementById('state');
+async function report(payload) {
+  state.textContent = JSON.stringify(payload, null, 2);
+  await fetch('/event', {method: 'POST', body: JSON.stringify(payload)});
+}
+async function run() {
+  if (typeof Qwen.saveBlob !== 'function') throw new Error('Missing production function');
+  await report({ready: true, bridge: typeof window.qwenAndroidDownloadV1?.postMessage === 'function', ua: navigator.userAgent});
+  while (true) {
+    let response = await fetch('/next', {cache: 'no-store'});
+    if (response.status === 204) {
+      await new Promise(resolve => setTimeout(resolve, 180));
+      continue;
+    }
+    const {id, name, size, text} = await response.json();
+    state.textContent = 'Saving ' + name;
+    let data = text;
+    if (!text) {
+      data = new Uint8Array(size);
+      for (let i = 0; i < size; i++) data[i] = i % 251;
+    }
+    const blob = new Blob([data], {type: text ? 'text/plain' : 'application/octet-stream'});
+    let saved = 0;
+    let error = null;
+    try {
+      await Qwen.saveBlob(blob, name, undefined, () => saved++);
+    } catch (e) {
+      error = String(e.message);
+    }
+    await report({id, saved, size: blob.size, error});
+  }
+}
+run().catch(e => report({fatal: String(e)}));
+</script>
+</html>
