@@ -54,7 +54,7 @@ jobs:
             local_commit=$(git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit-tree "$tree" -p "$MAIN" -p "$PR" -m 'Temporary integration test only')
             git switch --detach "$local_commit"
             git apply --index .probe/workflow-export.patch
-            test "$(git write-tree)" = 8206815bfc4b1dbc0ecf6ef1cdfc0a15b6f54500
+            test "$(git write-tree)" = e3e4481a26bc3328ced00709cea2fb6c6ce04dfc
             git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit -m 'Verify the standalone workflow download path'
             git diff --name-only "$MAIN" HEAD | LC_ALL=C sort | diff -u "$RUNNER_TEMP/changed" -
             git diff --check "$MAIN" HEAD
@@ -132,12 +132,14 @@ jobs:
           assert test.count(target) == 1
           test = test.replace(target, """it.each(['transcript', 'production'])('workflow routing for %s', async (mode) => {
               vi.stubEnv('MODE', mode);
-              const saver = vi.spyOn(await import('../../utils/saveBlob.js'), 'saveBlob');
+              const bridgeRead = vi.fn(() => undefined);
+              Object.defineProperty(window, 'qwenAndroidDownloadV1', {configurable: true, get: bridgeRead});
           """)
           marker = 'expect(createObjectURL).toHaveBeenCalledOnce();'
           assert test.count(marker) == 1
           test = test.replace(marker, marker + """
-              expect(saver).toHaveBeenCalledTimes(mode === 'transcript' ? 0 : 1);
+              expect(bridgeRead).toHaveBeenCalledTimes(mode === 'transcript' ? 0 : 1);
+              Reflect.deleteProperty(window, 'qwenAndroidDownloadV1');
               vi.unstubAllEnvs();
           """)
           path.with_name('WorkflowExecutionView.route.test.tsx').write_text(test)

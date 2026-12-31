@@ -1,70 +1,32 @@
-diff --git a/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx b/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx
-index 4d744b2..38c33fe 100644
---- a/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx
-+++ b/packages/web-shell/client/components/messages/WorkflowExecutionView.tsx
-@@ -29,6 +29,7 @@ import { WorkflowRunProgress } from './WorkflowRunProgress';
- import { formatRuntime } from '../../utils/formatRuntime';
- import { formatContextTokens } from '../../utils/formatTokenCount';
- import { formatTimestamp } from '../MessageTimestamp';
-+import { triggerBlobDownload } from '../artifacts/artifact-download-utils';
- import styles from './WorkflowExecutionView.module.css';
+diff --git a/packages/web-shell/client/utils/saveBlob.ts b/packages/web-shell/client/utils/saveBlob.ts
+index 736321e..a60d6a9 100644
+--- a/packages/web-shell/client/utils/saveBlob.ts
++++ b/packages/web-shell/client/utils/saveBlob.ts
+@@ -6,6 +6,7 @@
 
- /**
-@@ -262,10 +263,10 @@ function initialDispatchId(task: DaemonSessionWorkflowTaskStatus): string {
-   );
- }
+ /// <reference types="vite/client" />
 
--function downloadWorkflowHistory(
-+function historyDownload(
-   task: DaemonSessionWorkflowTaskStatus,
-   runs: readonly DaemonSessionWorkflowTaskStatus[],
--): Promise<void> {
-+) {
-   const content = JSON.stringify(
-     {
-       schemaVersion: 1,
-@@ -332,10 +333,10 @@ function downloadWorkflowHistory(
-     null,
-     2,
-   );
--  return saveBlob(
-+  return [
-     new Blob([content], { type: 'application/json' }),
-     `workflow-${task.id.replace(/[^a-zA-Z0-9._-]/g, '-')}-history.json`,
--  );
-+  ] as const;
- }
++import { triggerBlobDownload } from '../components/artifacts/artifact-download-utils.js';
+ import { base64ToBlob } from './base64.js';
 
- export function WorkflowExecutionView({
-@@ -607,16 +608,22 @@ export function WorkflowExecutionView({
-               type="button"
-               className={styles.compareButton}
-               disabled={exporting || filteredHistoricalRuns.length === 0}
--              onClick={() => {
-+              onClick={async () => {
-                 setExportError(undefined);
--                setExporting(true);
--                void downloadWorkflowHistory(task, filteredHistoricalRuns)
--                  .catch((error: unknown) =>
--                    setExportError(
--                      error instanceof Error ? error.message : String(error),
--                    ),
--                  )
--                  .finally(() => setExporting(false));
-+                try {
-+                  const file = historyDownload(task, filteredHistoricalRuns);
-+                  // Standalone HTML saves synchronously, without a native picker.
-+                  if (import.meta.env.MODE === 'transcript') {
-+                    triggerBlobDownload(...file);
-+                    return;
-+                  }
-+                  setExporting(true);
-+                  await saveBlob(...file).finally(() => setExporting(false));
-+                } catch (error) {
-+                  setExportError(
-+                    error instanceof Error ? error.message : String(error),
-+                  );
-+                }
-               }}
-             >
-               {t('workflow.history.exportVisible')}
+ type DownloadBridge = {
+@@ -50,18 +51,7 @@ export async function saveBlob(
+   const bridge =
+     import.meta.env.MODE === 'transcript' ? undefined : nativeBridge();
+   if (!bridge) {
+-    const url = URL.createObjectURL(blob);
+-    try {
+-      const link = document.createElement('a');
+-      link.href = url;
+-      link.download = filename;
+-      link.addEventListener('click', (event) => event.stopPropagation());
+-      document.body.appendChild(link);
+-      link.click();
+-      link.remove();
+-    } finally {
+-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+-    }
++    triggerBlobDownload(blob, filename);
+     onSaved?.();
+     return;
+   }
