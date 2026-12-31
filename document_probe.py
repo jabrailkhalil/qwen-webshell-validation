@@ -165,9 +165,8 @@ def picker(name, label):
             raise AssertionError(("Ended before system picker", results.get_nowait()))
         if has_picker(items) and any(n["text"] == name for n in items):
             return button(items, "save")
-    wait_for("system picker for " + name, find, 75)
-    hide_keyboard()
-    action = wait_for("visible save action", find)
+    # DocumentsUI owns Back. Sending it here can cancel the whole request.
+    action = wait_for("system picker for " + name, find, 75)
     print(label, "picker", action["package"], name)
     screen(label)
     return action
