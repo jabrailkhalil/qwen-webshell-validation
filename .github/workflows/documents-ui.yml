@@ -65,7 +65,7 @@ jobs:
           api-level: 36
           target: google_apis
           arch: x86_64
-          emulator-port: 5590
+          emulator-port: 5582
           avd-name: qwen-docs
           disable-animations: true
           script: python3 -u document_probe.py

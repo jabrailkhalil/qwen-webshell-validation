@@ -58,7 +58,7 @@ class Loopback(BaseHTTPRequestHandler):
 
 def adb(*args):
     return subprocess.check_output(
-        ["adb", "-s", "emulator-5590", *map(str, args)], timeout=90
+        ["adb", "-s", "emulator-5582", *map(str, args)], timeout=90
     )
 
 
@@ -165,7 +165,7 @@ def saved(task, name, size, text=None):
 
 
 def run():
-    assert shell("getprop", "ro.kernel.qemu") == "1"
+    assert "1" in (shell("getprop", "ro.kernel.qemu"), shell("getprop", "ro.boot.qemu"))
     assert shell("getprop", "ro.build.version.sdk") == "36"
     adb("reverse", "tcp:8870", "tcp:8870")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
