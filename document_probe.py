@@ -62,9 +62,9 @@ def adb(*args):
     result = subprocess.run(command, capture_output=True, timeout=90)
     if result.returncode:
         print(result.stderr.decode(errors="replace")[:500])
-        if b"device offline" in result.stderr and args[:2] in (
-            ("shell", "dumpsys"), ("shell", "uiautomator"), ("exec-out", "screencap")
-        ):
+        if b"device offline" in result.stderr and (args[:2] in (
+            ("shell", "uiautomator"), ("exec-out", "screencap")
+        ) or (args[0] == "shell" and str(args[1]).startswith("dumpsys"))):
             print("Waiting for the emulator before repeating a read")
             subprocess.run([*client, "wait-for-device"], timeout=45, check=True)
             return subprocess.check_output(command, timeout=90)
@@ -82,7 +82,15 @@ def screen(name):
 
 def nodes():
     path = "/sdcard/qwen-window.xml"
-    status = shell("uiautomator", "dump", path)
+    for attempt in range(3):
+        try:
+            status = shell("uiautomator", "dump", path)
+            break
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 137 or attempt == 2:
+                raise
+            print("Android killed the UI inspector. Re-read the same window without input.")
+            time.sleep(1)
     if "dumped" not in status:
         return []
     xml = adb("exec-out", "cat", path)
@@ -173,7 +181,9 @@ def picker(name, label):
 
 
 def no_file():
-    assert not has_picker(nodes())
+    visible = wait_for("app returns to the foreground",
+                       lambda a: a if any(n["package"] == APP for n in a) else None)
+    assert not has_picker(visible)
     assert not any(name.lower().startswith("qwen-") for name in shell("ls", "-1", "/sdcard/Download/").splitlines())
 
 
