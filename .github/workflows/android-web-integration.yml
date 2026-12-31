@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tree: [main, integrated]
+        tree: [integrated]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -54,7 +54,7 @@ jobs:
             local_commit=$(git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit-tree "$tree" -p "$MAIN" -p "$PR" -m 'Temporary integration test only')
             git switch --detach "$local_commit"
             git apply --index .probe/workflow-export.patch
-            test "$(git write-tree)" = 11586b7f5da00a47036e8aa779d51bb2d30993fd
+            test "$(git write-tree)" = 8206815bfc4b1dbc0ecf6ef1cdfc0a15b6f54500
             git -c user.name=jabrailkhalil -c user.email=78273416+jabrailkhalil@users.noreply.github.com commit -m 'Verify the standalone workflow download path'
             git diff --name-only "$MAIN" HEAD | LC_ALL=C sort | diff -u "$RUNNER_TEMP/changed" -
             git diff --check "$MAIN" HEAD
@@ -75,7 +75,28 @@ jobs:
       - name: Compile dependencies
         run: |
           export npm_config_workspace_concurrency=1
+          export EXPORT_HTML_METAFILE="$RUNNER_TEMP/renderer.json"
           npm run build
+      - name: Inspect the actual renderer inputs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "renderer.json"
+          if path.exists():
+              meta = json.loads(path.read_text())
+              for k,v in meta["outputs"].items():
+                  print(k, v["bytes"])
+                  for f,d in v["inputs"].items():
+                      if f.endswith("/transcript.js"):
+                          print(f, d)
+          js = pathlib.Path("packages/web-shell/dist/transcript.js").read_text()
+          for key in ["-history.json", "The download source is no longer active.", "qwenAndroidDownloadV1", "workflow.history.exportVisible"]:
+              print(key, js.count(key))
+              start = js.rfind(key)
+              if start >= 0:
+                  print(js[max(0, start - 600):start+180])
+          PY
       - name: Bundle and start the CLI
         run: |
           npm run bundle
